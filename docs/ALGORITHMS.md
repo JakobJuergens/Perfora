@@ -86,28 +86,37 @@ Notes:
 
 ## 2. Preprocess / binarize (stage: preprocess)
 
-Produce a clean binary `mask` where **True = perforation**.
+The boolean `mask` is true at perforations. When the source supplies a roll
+outline, only pixels inside it contribute to the threshold. Otherwise the
+whole image is treated as paper.
 
-Two illumination regimes exist and must both work:
-- **Backlit / transmissive scans:** holes are *bright* (light passes through).
-- **Reflective scans:** holes are *dark* (shadow / show-through of dark backing).
+`auto` uses a single Otsu threshold on the grey levels and treats the less
+common side as holes. `bright_holes` and `dark_holes` select a side explicitly.
+All three use the same global threshold.
 
-```
-function binarize(gray, mode="auto"):
-    if mode == "auto":
-        mode = "bright_holes" if median(border_region) < median(center_region)
-                              else "dark_holes"
-    if mode == "bright_holes":
-        thr = threshold_otsu(gray); mask = gray > thr
-    else:
-        thr = threshold_otsu(gray); mask = gray < thr
-    mask = remove_small_objects(mask, min_area_px)         # speckle
-    mask = binary_opening(mask, small_kernel)              # detach touching holes
-    return mask
-```
+Use `adaptive` for uneven lighting. A long punch can fill a neighbourhood
+along u. Across v, the paper to either side still gives a local reference.
 
-Adaptive thresholding (`threshold_sauvola`/local Otsu) is the fallback when the
-scan has uneven lighting. Expose the choice via `Config`.
+1. Estimate noise from the median absolute difference between adjacent rows.
+   Infer the polarity from the tails of the brightness differences around a
+   local mean. When dense chords make the tails similar, check the side
+   margins. A sparse scan may need a comparison of both polarities.
+2. Smooth the image slightly. Normalise both the mean and the blur by the
+   paper coverage so the scanner bed stays out of the estimate. Apply a
+   horizontal top-hat filter, reversing the sign for dark holes. The opening
+   estimates the local paper brightness. Exclude off-paper pixels from both
+   the minimum and maximum filters.
+3. Halve the filter radius while at least 95% of the original squared
+   contrast above the noise cutoff remains. This keeps the window small
+   enough to follow shading without assuming a lane pitch.
+4. Threshold at 40% of the peak contrast in a 9×9 neighbourhood. Set a lower
+   bound from the noise level and the spread of weak responses below an
+   Otsu split of the contrast image. This helps suppress scanner stripes.
+5. Require a brightness step on each side of a candidate run across v.
+   A single shadow edge usually gives just one step.
+
+All modes remove components smaller than `speckle_min_area_px` and apply a
+square binary opening of side `opening_kernel_px` before hole extraction.
 
 ---
 

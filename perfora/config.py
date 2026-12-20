@@ -39,8 +39,9 @@ class Config:
     max_image_px: int = 32000
 
     # -- Preprocess / binarization (§2) ----------------------------------- #
-    #: Hole polarity: ``"auto"``, ``"bright_holes"``, ``"dark_holes"`` or
-    #: ``"adaptive"``. A perforation is the brightness minority within the roll.
+    #: ``"auto"`` uses one threshold and takes the minority as holes.
+    #: ``"bright_holes"`` and ``"dark_holes"`` force the polarity.
+    #: ``"adaptive"`` compares holes with nearby paper in uneven lighting.
     binarization_mode: str = "auto"
     #: Connected components smaller than this (px) are removed as speckle.
     speckle_min_area_px: int = 9

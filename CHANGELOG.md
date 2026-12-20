@@ -41,6 +41,11 @@ pre-1.0, the public API may still change between minor versions.
   spacing to it. Replaying an older snapshot with an explicit origin can
   change lane numbers. Saved roll documents are unchanged.
 
+- `binarization_mode="adaptive"` now compares perforations with nearby
+  paper for both bright and dark holes. Previously a detected roll outline
+  caused this mode to use a single global threshold. Without an outline it
+  could classify blank paper as holes. The default is still `"auto"`.
+
 ### Changed
 
 - **`CLAUDE.md` is now `AGENTS.md`.** The project contract is tool-agnostic, so
