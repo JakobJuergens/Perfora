@@ -16,6 +16,10 @@ pre-1.0, the public API may still change between minor versions.
 - The `preprocess` preview now shows the binary mask used for hole detection.
   The `holes` preview draws its boxes over the same mask. Both previously
   showed the greyscale scan underneath.
+- Manual text edits now update the review queue and note links. Retyping
+  clears the OCR flag, and setting the scope clears the scope flag. Removing
+  a box keeps reviews attached to the surviving boxes. The text preview also
+  respects explicit review resolutions.
 
 ### Changed
 
