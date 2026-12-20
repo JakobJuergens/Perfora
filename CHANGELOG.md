@@ -12,6 +12,10 @@ pre-1.0, the public API may still change between minor versions.
 - Automatic cropping now keeps the full range of colour distances and applies
   Otsu's threshold in the same bins used to compute it. A scanner rim could
   otherwise be included in the crop and throw off `--physical-width-mm`.
+- Video registration could darken the reconstructed strip or report motion
+  on a paused roll. Phase correlation now uses separate buffers with
+  even dimensions. The sampler and optical-flow fallback read the original
+  frames.
 
 ### Changed
 

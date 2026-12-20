@@ -300,6 +300,9 @@ Other things that help:
 - Very large scans are downscaled before processing (longest side capped at
   32000 px). The calibration is adjusted with them, so your millimetres stay
   correct.
+- **For video**, keep the camera still and feed the roll in one direction.
+  perfora measures motion on copies of the frames and reads the strip from
+  the original pixels. If it detects no travel, it reports an error.
 - **If you know the lane count**, pass `--lanes N`. perfora then treats it as
   ground truth: it forces the count and octave-corrects the pitch. See
   [Known lane count](#known-lane-count).
