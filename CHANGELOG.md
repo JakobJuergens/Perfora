@@ -7,6 +7,13 @@ pre-1.0, the public API may still change between minor versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- Video registration could darken the reconstructed strip or report motion
+  on a paused roll. Phase correlation now uses separate buffers with
+  even dimensions. The sampler and optical-flow fallback read the original
+  frames.
+
 ### Changed
 
 - **`CLAUDE.md` is now `AGENTS.md`.** The project contract is tool-agnostic, so

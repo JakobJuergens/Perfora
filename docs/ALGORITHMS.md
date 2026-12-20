@@ -272,51 +272,53 @@ guessed/supplied, a separate optional pass fills `NoteEvent.pitch`.
 
 ## 6. Slit-scan video reconstruction (VideoSource) — CORE
 
-Reconstruct one flat strip from a video of the roll moving past the camera.
-Because rolls are highly periodic, feature-based panorama stitching (SIFT/ORB +
-homography, `cv2.Stitcher`) mis-matches repeated holes and ghosts — **do not use
-it**. Instead measure inter-frame translation and append thin slices (a
-push-broom / slit-scan reconstruction).
+Reconstruction measures how the roll moves between consecutive frames.
+Repeated hole patterns make feature-based panorama stitching unreliable.
+Instead, sample the centre row of each frame as the paper passes the camera.
+
+Apply the Hann window to two temporary arrays. Some OpenCV builds apply a
+window passed to `phaseCorrelate` in place when the input needs no padding.
+That can darken the sampled rows and apply the window twice to the next
+reference frame. The optical-flow fallback also needs the original pixels.
+
+Zero-pad the windowed arrays on the bottom and right to even transform sizes.
+An odd transform can put the correlation peak half a pixel away from the
+centre even for two identical frames. For an axis of length `n`, use
+`2 * cv2.getOptimalDFTSize((n + 1) // 2)`. Padding stays out of the strip and
+its calibration.
 
 ```
 function reconstruct(video, config):
     frames = iter_frames(video)
-    ref = to_gray(first usable frame within roi)
-    strip_rows = []                                  # accumulated slices (lists of pixels)
-    accumulated_shift = 0.0
-    prev = ref
+    prev = to_gray(crop(next(frames), roi))
+    strip_rows = [centre_row(prev)]
+    accumulated_shift = signed_travel = lateral_shift = 0.0
     for frame in frames:
         g = to_gray(crop(frame, roi))
-        # 1. Estimate translation between consecutive frames.
-        (dv, du), response = phase_correlate(prev, g)    # cv2.phaseCorrelate (sub-pixel)
-        #   du is the travel-direction shift; dv should be ~0 (lateral drift).
+        (dv, du), response = phase_correlate(windowed(prev), windowed(g))
         if response < config.min_corr_response:
-            (du, dv) = optical_flow_translation(prev, g)  # Farneback fallback
-        accumulated_shift += du
-        # 2. Emit slices for each new row of travel revealed since last frame.
+            (du, dv) = optical_flow_translation(prev, g)
+        signed_travel += du
+        lateral_shift += dv
+        accumulated_shift += abs(du)
         while accumulated_shift >= 1.0:
-            row = sample_center_line(g, offset)           # one (or few) pixel row(s)
-            strip_rows.append(correct_lateral(row, dv))   # compensate small dv
+            strip_rows.append(correct_lateral(centre_row(g), lateral_shift))
             accumulated_shift -= 1.0
         prev = g
-    strip = stack(strip_rows)                             # H x W reconstructed image
-    return strip
+    if len(strip_rows) < 2:
+        raise VideoReconstructionError
+    return orient_rows(stack(strip_rows), travel, signed_travel)
 ```
 
-Details and safeguards:
-- **Constant-ish speed not required:** the accumulator emits slices proportional
-  to measured travel, so variable feed speed is handled — slow frames emit fewer
-  rows, fast frames more.
-- **Direction auto-detect (`travel="auto"`):** infer the sign/axis of motion from
-  the dominant `phaseCorrelate` shift over the first N frames.
-- **Lateral drift (`dv`):** small side-to-side wobble is corrected per slice;
-  large `dv` lowers confidence and is logged.
-- **Output:** the reconstructed `strip` is handed to the **same** deskew/crop
-  (§1) and then the identical hole/lane/note path. Calibration along `u` comes
-  from "1 slice = 1 px"; along `v` from the frame's `roi` width and any supplied
-  `physical_width_mm`.
-- Raise `VideoReconstructionError` only if correlation collapses for a sustained
-  stretch (e.g. occlusion); otherwise degrade and flag.
+With `travel="auto"`, the sign of the total displacement sets the row order.
+The accumulator uses the magnitude of each step. A fast frame can contribute
+the same row more than once, and reversing the feed can duplicate a stretch
+of the roll. A clip with fewer than two frames or less than one pixel of
+accumulated travel raises `VideoReconstructionError`.
+
+Each emitted row represents one pixel of travel along `u`. For a supplied
+`physical_width_mm`, divide by the width of the original region of interest
+in pixels to get the scale on both axes. A supplied `dpi` takes precedence.
 
 ---
 
