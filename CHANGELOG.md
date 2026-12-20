@@ -7,6 +7,12 @@ pre-1.0, the public API may still change between minor versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- Automatic cropping now keeps the full range of colour distances and applies
+  Otsu's threshold in the same bins used to compute it. A scanner rim could
+  otherwise be included in the crop and throw off `--physical-width-mm`.
+
 ### Changed
 
 - **`CLAUDE.md` is now `AGENTS.md`.** The project contract is tool-agnostic, so

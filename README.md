@@ -288,11 +288,12 @@ the pixel-to-mm scale:
 
 Other things that help:
 
-- **Scan on a plain, contrasting background** (a clean sheet works well). perfora
-  isolates the roll by keying on that background, so a roll of any colour, an
-  uneven material or an irregular shape (a narrowing leader at the top, say) is
-  fine. It straightens and crops to the roll automatically, including skew on
-  very long rolls.
+- **Scan on a plain, contrasting background** (a clean sheet works well).
+  Leave some background visible around the roll. perfora samples the scan
+  border and uses the full colour difference to find the paper, then straightens
+  and crops the roll, including a narrowing leader. If you use
+  `--physical-width-mm`, check the input preview. A strip of scanner bed left
+  in the crop changes the scale.
 - A perforation is detected as "a spot that looks like the background, inside the
   roll". That works whether the holes show a bright scanner bed or a dark backing
   through them, and the background itself can never be mistaken for a hole.
