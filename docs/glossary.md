@@ -64,6 +64,11 @@ deskew
   edge lines up with the {term}`u` axis. perfora finds the roll against its
   background, straightens it, and crops to it, before anything else happens.
 
+curvature correction
+  Following a sideways bend in the paper so that a note stays in the same
+  {term}`lane` along the roll. perfora checks whether the holes follow both
+  paper edges before applying the correction.
+
 binarization
   Reducing the image to two values — "this is a perforation" and "this is not" —
   as the first step of detection. `binarization_mode` controls whether

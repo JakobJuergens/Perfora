@@ -10,6 +10,8 @@ The lane pitch and offset are *measured* from the hole positions:
 3. Repeat in overlapping windows along ``u`` and take a robust consensus, so a
    roll that drifts along its length does not blur the estimate (§4.4); the
    spread across windows becomes the model confidence.
+4. For a curved roll, compare the same fit in paper-relative coordinates
+   with the original fit on alternating bands along ``u``.
 
 Lane *assignment* (which lane each hole belongs to) is derived directly from the
 resulting :class:`~perfora.model.document.LaneModel`. Holes that fall between two
@@ -20,7 +22,8 @@ the document).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar
+from dataclasses import replace
+from typing import TYPE_CHECKING, ClassVar, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -28,6 +31,7 @@ from scipy.ndimage import gaussian_filter1d
 
 from perfora.errors import LaneDetectionError
 from perfora.model.document import LaneModel
+from perfora.pipeline.curvature import measure_curve
 from perfora.pipeline.preview import Overlay, StagePreview
 from perfora.pipeline.stages.base import InteractionField
 from perfora.utils.signal import comb_fit, detect_peaks, estimate_pitch
@@ -208,6 +212,37 @@ def _windowed_pitch(
     return (med, confidence)
 
 
+def _curvature_enabled(ctx: PipelineContext) -> bool:
+    override = ctx.overrides.lane_curvature
+    return ctx.config.lane_curvature if override is None else override
+
+
+def _alignment(
+    fit: PipelineContext, holes: list[Hole], *, check_spacing: bool = False
+) -> float:
+    """Mean cosine of the phase error on a separate set of hole positions.
+
+    A perfect grid scores 1, random phases average 0. Extend the comb past
+    its fitted ends because a held-out band may contain previously silent lanes.
+    """
+    model = fit.lane_model
+    if model is None:
+        return 0.0
+    cal = fit.image.calibration
+    skew = cast(float, fit.debug["lane_skew_mm"])
+    rows, cols = np.array([h.centroid_px for h in holes]).T
+    v = cols * cal.mm_per_px_v - skew * rows * cal.mm_per_px_u
+    phase = (v - model.v0_mm) / model.pitch_mm
+    if check_spacing:
+        # An arbitrarily fine subdivision also scores well. Without an
+        # explicit pitch or count, don't switch grids when every occupied
+        # lane falls on the same sub-grid (e.g. only even indices).
+        occupied = np.unique(np.rint(phase).astype(int))
+        if occupied.size < 2 or np.gcd.reduce(np.diff(occupied)) > 1:
+            return 0.0
+    return float(np.mean(np.cos(2 * np.pi * phase)))
+
+
 class LaneFinding:
     """Measure the lane model (pitch + offset + count) from the holes."""
 
@@ -216,11 +251,16 @@ class LaneFinding:
         "lane_pitch_mm",
         "lane_v0_mm",
         "n_lanes",
+        "lane_curvature",
     )
-    produces: ClassVar[tuple[str, ...]] = ("lane_model",)
+    produces: ClassVar[tuple[str, ...]] = ("lane_model", "lane_curve")
 
     def run(self, ctx: PipelineContext) -> None:
-        """Compute ``ctx.lane_model`` from ``ctx.holes`` and overrides.
+        """Compute the lane grid and any validated paper-edge correction.
+
+        The model is in mm in the straightened frame. ``ctx.lane_curve``
+        maps between that frame and the original scan. The holes, image
+        and calibration stay in their original coordinates.
 
         Raises
         ------
@@ -228,6 +268,74 @@ class LaneFinding:
             When there are no holes, or no periodicity can be measured and no
             ``lane_pitch_mm`` override is supplied.
         """
+        ctx.lane_curve = None
+        mask = ctx.image.roll_mask
+        if mask is not None and _curvature_enabled(ctx):
+            curve = measure_curve(
+                np.asarray(mask, dtype=np.bool_), ctx.holes, ctx.image.calibration
+            )
+            if curve is not None:
+                straight = curve.straighten(ctx.holes, ctx.image.calibration)
+                fit = self._validated_fit(ctx, straight)
+                if fit is not None:
+                    ctx.lane_model = fit.lane_model
+                    ctx.debug.update(fit.debug)
+                    skew = cast(float, fit.debug["lane_skew_mm"])
+                    ctx.lane_curve = curve.with_skew(skew)
+                    return
+        self._fit(ctx)
+
+    def _validated_fit(
+        self, ctx: PipelineContext, straight: list[Hole]
+    ) -> PipelineContext | None:
+        """Keep the edge correction only if it predicts other bands better."""
+        # Split by travel, never by hole index. Nearby holes in one band
+        # share the same displacement and shouldn't validate each other.
+        rows = np.array([h.centroid_px[0] for h in ctx.holes])
+        bands = np.floor(4 * rows / ctx.image.gray.shape[0]).astype(int)
+        even = bands % 2 == 0
+        if min(even.sum(), (~even).sum()) < 6:
+            return None
+
+        def trial(holes: list[Hole], train: NDArray[np.bool_]) -> PipelineContext:
+            subset = [holes[i] for i in np.flatnonzero(train)]
+            fit = replace(ctx, holes=subset, lane_model=None, debug={})
+            self._fit(fit)
+            return fit
+
+        automatic = (
+            ctx.overrides.lane_pitch_mm is None
+            and ctx.overrides.n_lanes is None
+            and ctx.config.n_lanes == 0
+        )
+        # Repeat the comparison on the full fit to catch a change of
+        # harmonic when all the holes are used together.
+        all_holes = np.ones_like(even)
+        for train in (even, ~even, all_holes):
+            full = bool(train.all())
+            test = np.flatnonzero(train if full else ~train)
+            try:
+                candidate = trial(straight, train)
+            except LaneDetectionError:
+                return None
+            score = _alignment(
+                candidate,
+                [straight[i] for i in test],
+                check_spacing=automatic and full,
+            )
+            # Require strong alignment and a gain beyond pixel jitter on
+            # both held-out sets. Prefer the original fit on close calls.
+            if score < 0.8:
+                return None
+            try:
+                original = trial(ctx.holes, train)
+            except LaneDetectionError:
+                continue
+            if score < _alignment(original, [ctx.holes[i] for i in test]) + 0.02:
+                return None
+        return candidate
+
+    def _fit(self, ctx: PipelineContext) -> None:
         cfg = ctx.config
         ov = ctx.overrides
         mm_v = ctx.image.calibration.mm_per_px_v
@@ -344,9 +452,23 @@ class LaneFinding:
         lane_color = (0, 165, 255)  # orange — measured lane centre lines
         profile_color = (255, 255, 0)  # cyan — cross-axis hole-density profile
         profile = ctx.debug.get("v_density")
-        overlays: list[Overlay] = [
-            Overlay(kind="lanes", data=centers_px, style={"color": lane_color})
-        ]
+        overlays: list[Overlay] = []
+        curve = ctx.lane_curve
+        if curve is None:
+            overlays.append(
+                Overlay(kind="lanes", data=centers_px, style={"color": lane_color})
+            )
+        else:
+            mm_u = ctx.image.calibration.mm_per_px_u
+            rows = np.linspace(0, len(curve.u_mm) - 1, min(256, len(curve.u_mm)))
+            for col in centers_px:
+                path = [
+                    (curve.scan_v(row * mm_u, col * mm_v) / mm_v, float(row))
+                    for row in rows
+                ]
+                overlays.append(
+                    Overlay(kind="polyline", data=path, style={"color": lane_color})
+                )
         legend: list[tuple[str, tuple[int, int, int]]] = [
             ("lane centres", lane_color)
         ]
@@ -368,6 +490,7 @@ class LaneFinding:
                 "n_lanes": lm.n_lanes,
                 "confidence": round(lm.confidence, 3),
                 "method": lm.method,
+                "curvature_corrected": curve is not None,
             },
         )
 
@@ -400,6 +523,14 @@ class LaneFinding:
                 current=n_lanes,
                 options=None,
                 constraints={"min": 1},
+            ),
+            InteractionField(
+                key="lane_curvature",
+                type="bool",
+                label="Check paper edges for curvature",
+                current=_curvature_enabled(ctx),
+                options=None,
+                constraints=None,
             ),
         ]
         return fields

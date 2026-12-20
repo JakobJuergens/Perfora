@@ -137,7 +137,7 @@ uv run perfora -i ./my-first-roll/sample_roll.png -o ./my-first-roll/out.perfora
 It walks through its five stages and ends with something like:
 
 ```
-[perfora] lanes: done — pitch_mm=2.9974, n_lanes=25, confidence=0.997, method=comb-fit
+[perfora] lanes: done — pitch_mm=2.9974, n_lanes=25, confidence=0.997, method=comb-fit, curvature_corrected=False
 [perfora] notes: done — n_notes=34, lanes_used=25, lanes_unused=0
 ```
 
@@ -178,8 +178,11 @@ my_roll__04_notes.png        assembled notes, coloured by confidence
 my_roll__05_text.png         text regions, labelled by scope
 ```
 
-Open `__03_lanes.png` first. If the vertical lines sit on the columns of holes,
-the lane model is right and the rest will follow.
+Open `__03_lanes.png` first. Check that the lines follow the same columns of
+holes along the whole roll. If the paper bends sideways, perfora can use both
+edges to follow the bend. It checks the proposed grid against holes left out
+of the fit. The preview reports `curvature_corrected=True` when it uses that
+correction. The input image and hole boxes stay where they were.
 
 **Do a whole folder at once.** Pass several inputs and a directory as output:
 
@@ -330,6 +333,7 @@ you're most likely to touch:
 | `min_note_len_mm` | `1.0` | Notes shorter than this are flagged for review. |
 | `note_conf_min` | `0.5` | Notes below this confidence are flagged for review. |
 | `n_lanes` | `0` | Known number of lanes (keyboard keys). `0` auto-detects. Set it to the real count (or use `--lanes N`) to treat it as ground truth: the count is forced and exactly that many equally-spaced lanes are fit across the roll, octave-correcting the pitch and removing far-edge drift. See [Known lane count](#known-lane-count). |
+| `lane_curvature` | `True` | Check both paper edges for a bend. Keep the original fit if the edges are unreliable or the correction fails to improve lane alignment. |
 | `lane_tol_frac` | `0.25` | How far (as a fraction of lane pitch) a hole may sit from a lane centre before it's flagged `ambiguous_lane`. |
 | `max_image_px` | `32000` | Longest side a scan is downscaled to before processing (see [Resolution](#resolution-and-hole-detection)). Keep it under 32767 (an OpenCV limit); lower it if you hit memory pressure. |
 | `opening_kernel_px` | `3` | Morphological-opening kernel that **detaches touching perforations**. Increase to `4`–`5` to split adjacent holes that merge into one blob; too large erodes small holes. |
@@ -531,6 +535,12 @@ s.apply_override(lane_pitch_mm=3.0)
 s.rerun_from("lanes")          # recomputes lanes -> notes -> text, not the decode
 doc = s.ctx.to_document()
 ```
+
+To compare a curved scan with the original fit, run
+`s.apply_override(lane_curvature=False)` followed by `s.run_all()`. The
+session reuses the detected holes. Set the override to `None` to use the
+configured behaviour again. For a batch, pass `{"lane_curvature": false}`
+in the JSON file given to `--config`.
 
 Thresholds live in a single `perfora.config.Config`; pass one to
 `process(..., config=...)` or use `--config file.json` on the command line (see

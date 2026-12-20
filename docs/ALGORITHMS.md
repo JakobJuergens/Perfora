@@ -66,8 +66,8 @@ function deskew_and_crop(raw_bgr, dpi, physical_width_mm):
 Notes:
 - `order_corners` sorts the four points into a canonical TL/TR/BR/BL ordering
   (sum/diff-of-coordinates trick) so the warp is stable.
-- Skew that is *not* a clean perspective (paper curl, slight barrelling) is left
-  to the lane-finder's windowed estimation (§4), which tolerates gentle drift.
+- The lane finder handles residual skew and sideways bends (§4.4). It needs
+  the roll mask to measure a bend. The page-quad fallback has no such mask.
 
 ---
 
@@ -190,42 +190,57 @@ The linear regression of *measured peak position* against *nominal lane index* i
 the key trick: it yields a sub-pixel pitch and offset and naturally averages out
 per-lane jitter. `n_lanes` = number of comb teeth spanning the play area.
 
-### 4.4 Robustness to skew / stretch (windowed consensus)
+### 4.4 Residual skew and paper curvature
 
-A single global profile blurs if the roll drifts along its length. Compute the
-profile and pitch in several overlapping windows along `u`, then reconcile:
+The lane finder estimates pitch in overlapping bands along `u` and takes
+the median. It searches small linear slopes for the strongest comb fit
+after subtracting the drift from the hole columns. A single slope can
+correct a tilt but misses bends that change direction.
+
+When `lane_curvature` is enabled and the source supplies a roll mask, try a
+second fit. Measure the first and last paper columns on each nonempty row.
+Keep rows within 7.5% of the median width, requiring at least 55% of rows
+and 90% of hole centres in this part of the roll. Interpolate gaps, then
+smooth the centre and width with a median filter followed by a Gaussian.
+Skip the second fit when the centre barely moves or its standard deviation
+is no greater than half that of the width. A defect on a single edge
+can move the apparent centre by half the width change.
+
+For each hole, map its cross-roll position into a grid centred on the
+cropped image with the median paper width. All distances in this formula
+use the same units.
 
 ```
-function lane_model(holes, n_cols, n_rows, config):
-    windows = split_u_into_overlapping_bands(n_rows, k=config.n_windows)
-    estimates = [estimate_pitch_and_offset(holes in w) for w in windows]
-    pitch  = robust_mean(e.pitch for e in estimates)      # median / trimmed mean
-    # Allow v0 to vary linearly with u (captures gentle skew): fit v0(u).
-    v0_of_u = linregress(window_centre_u -> e.v0)
-    conf = consistency_score(estimates)                   # low variance -> high conf
-    return LaneModel(pitch, v0_at_u0, n_lanes, conf, method)
+v_fit = image_centre + (v_scan - paper_centre(u)) * median_width / paper_width(u)
 ```
 
-If `v0` drift across windows exceeds a fraction of pitch, store the linear
-`v0(u)` correction so assignment (§4.5) uses the right lane centres at each `u`.
+The original and corrected fits use the same pitch search, residual skew
+search and user overrides. Split the scan into four equal bands along
+`u`. Fit on bands 1 and 3 and score on 2 and 4, then swap. Each half
+needs at least six holes. The score is the mean of
+`cos(2π × (v - v0) / pitch)` after residual skew correction. A centre
+scores 1 and a point halfway between lanes scores −1. For this check the
+grid extends past the outermost training holes, since another band may
+use different lanes.
+
+Require a score of at least 0.8 and an improvement of at least 0.02
+over the original fit in both directions and on the complete scan. If
+the original fit finds no pitch, the corrected fit still has to pass the
+absolute threshold. With automatic pitch and count, reject a corrected
+grid whose occupied indices all fall on a coarser grid. For example, a
+half-pitch error puts every hole on an even lane and can score nearly 1.
 
 ### 4.5 Assign holes to lanes
 
-```
-function assign(holes, lane_model, config):
-    for h in holes:
-        v_mm = to_mm_v(h.centroid_px.col)
-        lane, residual = lane_model.nearest_lane(v_mm, at_u=to_mm_u(h.centroid_px.row))
-        if abs(residual) <= config.lane_tol_frac * lane_model.pitch_mm:
-            h.lane = lane
-        else:
-            h.lane = lane                                  # tentative
-            review.add(AMBIGUOUS_LANE, ref=h, conf=1 - residual/(0.5*pitch))
-```
+Map each original centroid into the chosen grid, subtracting the fitted
+linear drift exactly once. Assign it to the nearest lane. When the residual
+exceeds `lane_tol_frac * pitch`, note assembly flags the resulting note
+for `AMBIGUOUS_LANE` review.
 
-Holes landing between two lane centres (residual near half a pitch) are assigned
-to the nearest but flagged for review. This is exactly the "uncertain box"
-behaviour, applied to holes.
+Travel positions, hole boxes and the source image stay unchanged. For text
+scope and note association, project the box at its middle row into the lane
+grid. Keep the original box for OCR, display and export. Project the lane
+and note overlays back onto the scan using the inverse map.
 
 ---
 
