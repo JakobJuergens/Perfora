@@ -32,6 +32,13 @@ pre-1.0, the public API may still change between minor versions.
   request once the CI workflow has succeeded for that commit. Major updates
   still wait for a human.
 
+### Fixed
+
+- `binarization_mode="adaptive"` now compares perforations with nearby
+  paper for both bright and dark holes. Previously a detected roll outline
+  caused this mode to use a single global threshold. Without an outline it
+  could classify blank paper as holes. The default is still `"auto"`.
+
 ## [0.1.0] — 2026-07-26
 
 The first release: the full scan/video → notes → text pipeline, its native
