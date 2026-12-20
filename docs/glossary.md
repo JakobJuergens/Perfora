@@ -78,8 +78,9 @@ review queue
   The list of results perfora was unsure about, each with a reason
   (`ambiguous_lane`, `short_or_noisy_note`, `low_ocr_confidence`, …) and a
   pointer to the note or text it concerns. A text box can have separate
-  questions about its wording and its scope. An empty queue means there
-  are no outstanding questions.
+  questions about its wording and its scope. Accepting a note clears its
+  flags and leaves its confidence score unchanged. An empty queue means
+  there are no outstanding questions.
 
 scope
   What a piece of text on the roll refers to. `global_header` and

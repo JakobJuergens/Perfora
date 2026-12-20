@@ -94,12 +94,16 @@ mode; fix it by passing the true lane count with `--lanes N`.
 | `lane` | Which lane, counting from 0 across the roll. |
 | `v_center_mm` | Position **across** the roll. |
 | `u_start_mm`, `u_end_mm` | Where the note begins and ends **along** the roll, measured from the start. |
-| `confidence` | How sure perfora is about this note. |
+| `confidence` | A score based on the note's final length and how closely its holes line up with the lane. A manually chosen lane carries no penalty for misalignment. |
 | `pitch` | MIDI note number, when a lane→pitch mapping is known. `null` today — mapping lanes to pitches is on the roadmap, and depends on the roll standard. |
 
 The note's length is `u_end_mm - u_start_mm` (the Python model exposes it as
 `note.length_mm`). Notes aren't guaranteed to be sorted, so sort by `u_start_mm`
 if order matters to you.
+
+After a deletion, the remaining reviews and text links use the new positions
+in `notes`. Accepting a review leaves the note's confidence unchanged, so a
+low score can remain in the file after you've checked the note.
 
 Careful with the word *pitch*: `lane_model.pitch_mm` is a distance (lane
 spacing), `notes[].pitch` is a musical pitch. They're unrelated.
@@ -166,10 +170,12 @@ or a scan whose contrast is too low for detection.
 | `uncertain_scope` | Text could not be confidently assigned to a scope. |
 
 An empty queue means there's nothing left to check. Retyping a word can still
-leave a question about its scope. If you remove a box, the queue drops its
-reviews and updates the indices of the boxes that follow it. Use
-`--review fail` in a batch script to exit non-zero when the queue isn't empty, so
-rolls that need attention don't slip past.
+leave a question about its scope. Removing a note or a text box drops its
+reviews. The remaining entries point to the new indices in the corresponding
+list. Accepting a note clears its flags and keeps its confidence score.
+
+Use `--review fail` in a batch script to exit non-zero when the queue isn't
+empty, so rolls that need attention don't slip past.
 
 ## `provenance` — how the file was made
 
