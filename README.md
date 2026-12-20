@@ -526,20 +526,37 @@ assert len(doc.notes) == 34          # its ground truth is known exactly
 
 ### Driving the pipeline stage by stage
 
-Every stage can be previewed and its key decisions overridden, through a
-`Session`. This is the surface a correction UI would build on:
+A `Session` lets you preview each stage and correct its inputs. For a scan,
+`s.apply_override(orientation="rot90")` rotates the original scan 90° clockwise.
+You can also set `page_corners_px` to four `(x, y)` points in the original scan.
+For video, use `roi_px=(x, y, width, height)` in frame pixels and `travel`
+(`"up"`, `"down"` or `"auto"`).
+
+Changing a source setting reads the input again and clears the stage results.
+Call `s.run_all()` to recompute them. Pass `None` to go back to the setting on the
+original source. A session snapshot keeps these corrections, so restoring it
+with the same source applies them before the first stage runs.
+
+Later corrections can reuse the decoded image. This example sets the lane
+pitch in millimetres and keeps the holes detected in the first run.
 
 ```python
-from perfora import Session
+from perfora import ImageSource, Session
 
-s = Session(perfora.ImageSource("my_roll.tif", dpi=600))
+s = Session(ImageSource("my_roll.tif", dpi=600))
 s.run_all()
 
-# Disagree with the measured pitch? Force it and re-run only what changed.
 s.apply_override(lane_pitch_mm=3.0)
 s.rerun_from("lanes")          # recomputes lanes -> notes -> text, not the decode
 doc = s.ctx.to_document()
 ```
+
+Thresholds live in a single `perfora.config.Config`; pass one to
+`process(..., config=...)` or use `--config file.json` on the command line (see
+[Configuration](#configuration---config)). The full API is documented at
+[perfora.readthedocs.io](https://perfora.readthedocs.io/en/latest/api.html).
+
+#### Correcting text
 
 To correct a reading, pass a list of edits to the same session. For example,
 if the first box contains the title at the top of the roll, you can set both
@@ -562,11 +579,6 @@ the scope clears any scope review and updates the note links. Only
 `s.apply_override(resolved_reviews={("text", 0)})` and run `s.run_all()`.
 Edits and resolutions use the original box indices. Removing a box renumbers
 the remaining references in the output queue.
-
-Thresholds live in a single `perfora.config.Config`; pass one to
-`process(..., config=...)` or use `--config file.json` on the command line (see
-[Configuration](#configuration---config)). The full API is documented at
-[perfora.readthedocs.io](https://perfora.readthedocs.io/en/latest/api.html).
 
 #### Correcting notes
 
@@ -594,6 +606,10 @@ argument in the move.
 To accept all flags on that second note without changing its score, use
 `s.apply_override(resolved_reviews={("note", 1)})` and run `s.run_all()`
 again. The resolution uses the same original index as the edit.
+
+Each call that sets `resolved_reviews` replaces the whole set. To keep both
+acceptances from these examples, pass
+`resolved_reviews={("text", 0), ("note", 1)}` in the same call.
 
 ---
 

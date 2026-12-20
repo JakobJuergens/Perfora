@@ -23,6 +23,10 @@ pre-1.0, the public API may still change between minor versions.
 - Removing a note could transfer its lane warning to another note. Reviews
   now follow the surviving notes, use the edited lengths and lanes, and
   respect explicit note resolutions.
+- `Session` now honours `page_corners_px` and `orientation` for scans and
+  `roi_px` and `travel` for videos, including when restoring a snapshot.
+  Changing one of these settings mid-run rebuilds the image and clears the
+  old stage results.
 
 ### Changed
 

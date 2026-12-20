@@ -126,6 +126,33 @@ def _session() -> Session:
     )
 
 
+def test_source_change_keeps_review_resolutions_and_text_links() -> None:
+    session = _session()
+    session.run_all()
+    original_image = session.ctx.image
+    accepted = {("note", 8)}
+    session.apply_override(
+        orientation="as_is",
+        note_edits=[
+            NoteEdit("remove", ref_id=0),
+            NoteEdit("move", ref_id=8, u_start_mm=20, u_end_mm=20.5),
+        ],
+        resolved_reviews=accepted,
+    )
+    assert session.cursor == 0 and session.ctx.image is not original_image
+
+    # Changing the caller's set has no effect until the next apply_override.
+    accepted.add(("text", 0))
+    edited = session.run_all()
+    assert edited.texts[0].associated_note_ids == (7,)
+    assert [(r.ref_kind, r.ref_id) for r in edited.review_queue] == [("text", 0)]
+
+    notes = session.ctx.notes
+    session.apply_override(orientation="as_is", resolved_reviews=accepted)
+    assert session.ctx.notes is notes
+    assert session.run_all().review_queue == []
+
+
 def test_text_only_resolution_changes_leave_notes_cached() -> None:
     session = _session()
     session.run_all()
