@@ -578,7 +578,7 @@ class Overrides:
     binarization_mode: str | None = None         # force "bright_holes" | "dark_holes" | "adaptive"
     # lanes — skip or seed auto-detection
     lane_pitch_mm: float | None = None
-    lane_v0_mm: float | None = None
+    lane_v0_mm: float | None = None            # fixed centre of lane 0 at u = 0, in mm
     n_lanes: int | None = None
     # video
     roi_px: tuple[int, int, int, int] | None = None

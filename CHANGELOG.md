@@ -42,6 +42,14 @@ pre-1.0, the public API may still change between minor versions.
   request once the CI workflow has succeeded for that commit. Major updates
   still wait for a human.
 
+### Fixed
+
+- A session now keeps `lane_v0_mm` at the supplied position, including
+  `0.0`, when the first lanes are silent. With a known count it also checks
+  whether the last visible lane is really the last lane before fitting the
+  spacing to it. Replaying an older snapshot with an explicit origin can
+  change lane numbers. Saved roll documents are unchanged.
+
 ## [0.1.0] — 2026-07-26
 
 The first release: the full scan/video → notes → text pipeline, its native

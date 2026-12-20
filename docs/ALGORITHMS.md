@@ -219,26 +219,43 @@ function lane_model(holes, n_cols, n_rows, config):
     return LaneModel(pitch, v0_at_u0, n_lanes, conf, method)
 ```
 
-If `v0` drift across windows exceeds a fraction of pitch, store the linear
-`v0(u)` correction so assignment (§4.5) uses the right lane centres at each `u`.
-
 ### 4.5 Assign holes to lanes
 
+A comb fit gives a phase modulo one pitch. By default we shift it so the first
+used lane is lane 0. With only a known count, we fit the grid between the two
+outermost used lanes. That assumes both edge lanes are in use.
+
+A session's `lane_v0_mm` fixes the centre of lane 0 at `u = 0`, even if the
+first few lanes are silent. A supplied pitch is kept exactly. Otherwise, with
+a known count `N > 1`, we compare two spacings.
+
+- the local comb fit, using the span from lane 0 to the holes to guard against
+  doubling the pitch just because the margins are wide
+- the distance from lane 0 to the rightmost peak divided by `N - 1`
+
+The second fit assumes the last lane is in use. We take it if the first grid
+extends beyond the scan or the second has a smaller mean squared distance to
+the nearest valid lane. We measure distances in pitches and cap them at half
+a pitch for this comparison so a stray hole has limited influence. The skew
+search can slide the grid sideways, so we also check the original columns
+against the fixed origin. We keep the skew correction only if it helps.
+
+With a fixed origin and no count, the grid runs from lane 0 through the last
+used lane, with at least one lane. Silent lanes beyond the last hole need an
+explicit count.
+
 ```
-function assign(holes, lane_model, config):
+function assign(holes, lane_model, skew_mm, config):
     for h in holes:
-        v_mm = to_mm_v(h.centroid_px.col)
-        lane, residual = lane_model.nearest_lane(v_mm, at_u=to_mm_u(h.centroid_px.row))
-        if abs(residual) <= config.lane_tol_frac * lane_model.pitch_mm:
-            h.lane = lane
-        else:
-            h.lane = lane                                  # tentative
-            review.add(AMBIGUOUS_LANE, ref=h, conf=1 - residual/(0.5*pitch))
+        v_mm = to_mm_v(h.centroid_px.col) - skew_mm * to_mm_u(h.centroid_px.row)
+        lane, residual = lane_model.nearest_lane(v_mm)
+        ambiguous = abs(residual) > config.lane_tol_frac * lane_model.pitch_mm
+        group_by_lane(lane, h, ambiguous)
 ```
 
-Holes landing between two lane centres (residual near half a pitch) are assigned
-to the nearest but flagged for review. This is exactly the "uncertain box"
-behaviour, applied to holes.
+An out-of-grid hole is assigned to the nearest edge lane. Note assembly uses
+the full residual, so a hole outside the tolerance flags its note for
+`AMBIGUOUS_LANE` review.
 
 ---
 

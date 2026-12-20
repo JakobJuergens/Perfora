@@ -23,7 +23,9 @@ lane
   One channel across the width of the roll, corresponding to one key (or one
   control function) of the instrument. Lane numbering starts at 0 and increases
   with {term}`v`, i.e. across the roll. A lane with no perforations is silent,
-  but still exists in the {term}`lane model`.
+  but still exists in the {term}`lane model`. By default the first used lane
+  is lane 0. If you know the position of lane 0, set `lane_v0_mm` in a session
+  to keep the numbers of silent lanes at the start of the grid.
 
 lane pitch
   The centre-to-centre distance between neighbouring lanes, in millimetres. Get

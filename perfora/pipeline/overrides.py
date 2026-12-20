@@ -71,7 +71,14 @@ class TextEdit:
 
 @dataclass(slots=True)
 class Overrides:
-    """All the user-supplied corrections a session may carry."""
+    """All the user-supplied corrections a session may carry.
+
+    ``lane_v0_mm`` fixes the centre of lane 0 on the cross axis ``v`` at
+    ``u = 0``, in millimetres from the edge of the straightened roll.
+    A value of ``0.0`` is valid. With ``None``, numbering starts at the
+    first used lane. Set ``lane_pitch_mm`` to supply the spacing in mm
+    and ``n_lanes`` to include silent lanes beyond the last used lane.
+    """
 
     # geometry / source
     page_corners_px: list[tuple[float, float]] | None = None
