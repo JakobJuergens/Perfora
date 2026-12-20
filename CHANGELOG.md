@@ -7,6 +7,16 @@ pre-1.0, the public API may still change between minor versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- `perfora process` checks document and preview paths before starting a
+  batch. Two scans with the same base name could previously overwrite each
+  other's results. Conflicts now return exit code 2, even with `--force`.
+  Replacing existing preview PNGs requires `--force`, as for documents.
+- The `preprocess` preview now shows the binary mask used for hole detection.
+  The `holes` preview draws its boxes over the same mask. Both previously
+  showed the greyscale scan underneath.
+
 ### Changed
 
 - **`CLAUDE.md` is now `AGENTS.md`.** The project contract is tool-agnostic, so
@@ -18,13 +28,6 @@ pre-1.0, the public API may still change between minor versions.
   same things with less polish and fewer flourishes. No behaviour, defaults or
   option names changed. `AGENTS.md` now documents the tone these files are
   written in, so it stays consistent.
-
-### Fixed
-
-- `perfora process` checks document and preview paths before starting a
-  batch. Two scans with the same base name could previously overwrite each
-  other's results. Conflicts now return exit code 2, even with `--force`.
-  Replacing existing preview PNGs requires `--force`, as for documents.
 
 ### Added
 
