@@ -84,7 +84,9 @@ class NoteEvent:
     u_start_mm, u_end_mm : float
         Leading and trailing edges of the perforation along ``u``, in mm.
     confidence : float
-        In ``[0, 1]``.
+        Score in ``[0, 1]`` based on the final length and the distance of
+        the holes from the lane centre. Manually assigned lanes incur no
+        distance penalty.
     pitch : int or None, optional
         MIDI note number. Intentionally **not** produced by the core path; a
         separate optional lane->pitch mapping fills it once a standard is known.
@@ -148,14 +150,15 @@ class TextRegion:
     kind : TextKind
         Printed/handwritten/unknown.
     confidence : float
-        Recognition confidence in ``[0, 1]``.
+        Recognition confidence in ``[0, 1]``. Retyping preserves the original
+        score. Manually added regions start at ``1.0``.
     recognized_by : str
-        Backend id, e.g. ``"tesseract"`` or ``"trocr"`` (``""`` if detect-only).
+        Backend id, ``""`` if detect-only, or ``"user"`` for manual input.
     needs_review : bool
-        ``True`` when confidence is below threshold *or* the region was detected
-        but not recognized.
+        ``True`` while a recognition or scope review remains open for this region.
     associated_note_ids : tuple[int, ...], optional
-        For ``TIMELINE`` scope, indices into :attr:`RollDocument.notes`.
+        For ``TIMELINE`` scope, indices into :attr:`RollDocument.notes`. Empty
+        for all global scopes.
     category : str or None, optional
         Shallow guess: title/composer/arranger/dynamic/annotation.
     """

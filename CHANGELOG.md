@@ -7,6 +7,27 @@ pre-1.0, the public API may still change between minor versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- `perfora process` checks document and preview paths before starting a
+  batch. Two scans with the same base name could previously overwrite each
+  other's results. Conflicts now return exit code 2, even with `--force`.
+  Replacing existing preview PNGs requires `--force`, as for documents.
+- The `preprocess` preview now shows the binary mask used for hole detection.
+  The `holes` preview draws its boxes over the same mask. Both previously
+  showed the greyscale scan underneath.
+- Manual text edits now update the review queue and note links. Retyping
+  clears the OCR flag, and setting the scope clears the scope flag. Removing
+  a box keeps reviews attached to the surviving boxes. The text preview also
+  respects explicit review resolutions.
+- Removing a note could transfer its lane warning to another note. Reviews
+  now follow the surviving notes, use the edited lengths and lanes, and
+  respect explicit note resolutions.
+- `Session` now honours `page_corners_px` and `orientation` for scans and
+  `roi_px` and `travel` for videos, including when restoring a snapshot.
+  Changing one of these settings mid-run rebuilds the image and clears the
+  old stage results.
+
 ### Changed
 
 - **`CLAUDE.md` is now `AGENTS.md`.** The project contract is tool-agnostic, so

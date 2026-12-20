@@ -160,7 +160,8 @@ uv run perfora -i my_roll.tif -o my_roll.perfora.json --dpi 600
 
 That's the standard path. Two things that help when it doesn't go smoothly:
 
-**Look at what it did.** Ask for a picture of every stage:
+**Look at what it did.** Ask for a picture of every stage. If you've already
+written the result above, add `--force` to replace it or choose a new `-o` path.
 
 ```bash
 uv run perfora -i my_roll.tif -o my_roll.perfora.json --dpi 600 --preview-dir ./previews
@@ -171,8 +172,8 @@ uv run perfora -i my_roll.tif -o my_roll.perfora.json --dpi 600 --preview-dir ./
 ```
 my_roll__00_input.png        the image perfora actually works on (deskewed,
                              and downscaled if the scan was very large)
-my_roll__01_preprocess.png   perforations isolated as a black/white mask
-my_roll__02_holes.png        each perforation boxed
+my_roll__01_preprocess.png   cleaned mask with white perforations on black
+my_roll__02_holes.png        the same mask with detected holes boxed
 my_roll__03_lanes.png        the measured lane lines + density profile
 my_roll__04_notes.png        assembled notes, coloured by confidence
 my_roll__05_text.png         text regions, labelled by scope
@@ -187,6 +188,14 @@ the lane model is right and the rest will follow.
 uv run perfora -o ./decoded/ --dpi 600 -i scans/*.tif
 # -> decoded/<each-scan-name>.perfora.json
 ```
+
+Check the filenames before running a batch. For example, `a/roll.tif` and
+`b/roll.png` would both produce `roll.perfora.json`. In that case perfora
+names both inputs and exits with code 2 before writing anything. Rename one
+scan or process them separately in different output and preview directories.
+
+`--force` lets you replace existing documents and preview PNGs. Each output
+still needs its own path, and none can overwrite an input.
 
 Images and videos can be mixed in one command. perfora identifies each file by
 sniffing its content (via `libmagic`/`python-magic`), so a wrong or missing
@@ -517,16 +526,26 @@ assert len(doc.notes) == 34          # its ground truth is known exactly
 
 ### Driving the pipeline stage by stage
 
-Every stage can be previewed and its key decisions overridden, through a
-`Session`. This is the surface a correction UI would build on:
+A `Session` lets you preview each stage and correct its inputs. For a scan,
+`s.apply_override(orientation="rot90")` rotates the original scan 90° clockwise.
+You can also set `page_corners_px` to four `(x, y)` points in the original scan.
+For video, use `roi_px=(x, y, width, height)` in frame pixels and `travel`
+(`"up"`, `"down"` or `"auto"`).
+
+Changing a source setting reads the input again and clears the stage results.
+Call `s.run_all()` to recompute them. Pass `None` to go back to the setting on the
+original source. A session snapshot keeps these corrections, so restoring it
+with the same source applies them before the first stage runs.
+
+Later corrections can reuse the decoded image. This example sets the lane
+pitch in millimetres and keeps the holes detected in the first run.
 
 ```python
-from perfora import Session
+from perfora import ImageSource, Session
 
-s = Session(perfora.ImageSource("my_roll.tif", dpi=600))
+s = Session(ImageSource("my_roll.tif", dpi=600))
 s.run_all()
 
-# Disagree with the measured pitch? Force it and re-run only what changed.
 s.apply_override(lane_pitch_mm=3.0)
 s.rerun_from("lanes")          # recomputes lanes -> notes -> text, not the decode
 doc = s.ctx.to_document()
@@ -536,6 +555,61 @@ Thresholds live in a single `perfora.config.Config`; pass one to
 `process(..., config=...)` or use `--config file.json` on the command line (see
 [Configuration](#configuration---config)). The full API is documented at
 [perfora.readthedocs.io](https://perfora.readthedocs.io/en/latest/api.html).
+
+#### Correcting text
+
+To correct a reading, pass a list of edits to the same session. For example,
+if the first box contains the title at the top of the roll, you can set both
+the wording and the scope.
+
+```python
+from perfora.pipeline.overrides import TextEdit
+
+if doc.texts:
+    s.apply_override(text_edits=[
+        TextEdit(op="set_text", ref_id=0, text="The Entertainer"),
+        TextEdit(op="set_scope", ref_id=0, scope="global_header"),
+    ])
+    doc = s.run_all()
+```
+
+Retyping clears the OCR review unless you leave the text blank. Setting
+the scope clears any scope review and updates the note links. Only
+`timeline` text can link to notes. To accept the first box as it stands, use
+`s.apply_override(resolved_reviews={("text", 0)})` and run `s.run_all()`.
+Edits and resolutions use the original box indices. Removing a box renumbers
+the remaining references in the output queue.
+
+#### Correcting notes
+
+Use `NoteEdit` to add, remove or move notes. For example, if the first note
+is a speck of dirt and the second ends at 42 mm, you can correct both in
+one pass.
+
+```python
+from perfora.pipeline import NoteEdit
+
+s.apply_override(
+    note_edits=[
+        NoteEdit("remove", ref_id=0),
+        NoteEdit("move", ref_id=1, u_end_mm=42.0),
+    ]
+)
+doc = s.run_all()
+```
+
+Both edits use the original note numbers. The second note becomes
+`doc.notes[0]`. Perfora recalculates its confidence and text links from
+the edited note. To confirm or correct its lane, include the `lane`
+argument in the move.
+
+To accept all flags on that second note without changing its score, use
+`s.apply_override(resolved_reviews={("note", 1)})` and run `s.run_all()`
+again. The resolution uses the same original index as the edit.
+
+Each call that sets `resolved_reviews` replaces the whole set. To keep both
+acceptances from these examples, pass
+`resolved_reviews={("text", 0), ("note", 1)}` in the same call.
 
 ---
 

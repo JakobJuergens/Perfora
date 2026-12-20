@@ -1,12 +1,6 @@
-"""User corrections that stages honour — the place a UI "comes in".
+"""User corrections applied during source decoding and individual stages.
 
-Every stage reads the :class:`Overrides` fields that concern it *before*
-computing: :class:`~perfora.sources.image_source.ImageSource` uses
-``page_corners_px`` instead of auto-detecting corners; lane finding treats
-``lane_pitch_mm`` as fixed (or a strong prior); note assembly applies
-``note_edits``; the text stage applies ``text_edits``. Overrides live in the
-context, so they serialize with the session and round-trip (see
-:meth:`to_dict` / :meth:`from_dict`).
+Overrides live in the pipeline context and round-trip with a session snapshot.
 """
 
 from __future__ import annotations
@@ -19,16 +13,23 @@ from typing import Any
 class NoteEdit:
     """A tagged correction to the assembled notes.
 
+    Each edit refers to the original note order. Removing a note leaves
+    later targets unchanged. Added notes get successive indices after the
+    assembled notes. A ``("note", ref_id)`` in ``Overrides.resolved_reviews``
+    accepts all flags for that index without changing the note's score.
+
     Parameters
     ----------
     op : str
         ``"add"``, ``"remove"`` or ``"move"``.
     ref_id : int or None
-        Index into ``RollDocument.notes`` for ``"remove"``/``"move"``.
+        Index before removals for ``"remove"`` or ``"move"``.
     lane : int or None
-        Target lane for ``"add"`` (or a new lane for ``"move"``).
+        Target lane for ``"add"`` or ``"move"``. Specifying the lane also
+        confirms it, even when it matches the measured assignment.
     u_start_mm, u_end_mm : float or None
-        New endpoints along ``u`` for ``"add"``/``"move"``.
+        New endpoints along ``u`` in mm. Changing only the endpoints keeps
+        any lane ambiguity. The final length contributes to confidence.
     """
 
     op: str
@@ -42,13 +43,18 @@ class NoteEdit:
 class TextEdit:
     """A tagged correction to a detected/recognized text region.
 
+    A nonempty transcription clears recognition reviews. Setting the scope
+    clears a scope review and updates the links to notes. Changing the kind
+    leaves both reviews and links alone.
+
     Parameters
     ----------
     op : str
         ``"set_text"``, ``"set_scope"``, ``"set_kind"``, ``"add"`` or
         ``"remove"``.
     ref_id : int or None
-        Index into ``RollDocument.texts`` for edits to an existing region.
+        Index before any removals in this edit list. Added regions take
+        successive indices after the detected regions.
     text : str or None
         New string for ``"set_text"``/``"add"``.
     scope : str or None
@@ -71,11 +77,22 @@ class TextEdit:
 
 @dataclass(slots=True)
 class Overrides:
-    """All the user-supplied corrections a session may carry."""
+    """All the user-supplied corrections a session may carry.
+
+    For a scan, ``page_corners_px`` gives four ``(x, y)`` points in original
+    pixels. ``orientation`` selects ``"auto"``, ``"as_is"`` or ``"rot90"``
+    (90° clockwise). For video, ``roi_px`` gives ``(x, y, width, height)`` in
+    frame pixels and ``travel`` selects ``"auto"``, ``"up"`` or ``"down"``.
+    A value of ``None`` keeps the corresponding source constructor setting.
+
+    Entries in ``resolved_reviews`` accept all flags for a note or text region.
+    Use ``("note", ref_id)`` or ``("text", ref_id)`` with the same index as
+    :class:`NoteEdit` or :class:`TextEdit`, respectively.
+    """
 
     # geometry / source
     page_corners_px: list[tuple[float, float]] | None = None
-    orientation: str | None = None  # "auto" | "as_is" | "rot90" | ...
+    orientation: str | None = None  # "auto" | "as_is" | "rot90"
     binarization_mode: str | None = None  # "bright_holes"|"dark_holes"|"adaptive"
     # lanes — skip or seed auto-detection
     lane_pitch_mm: float | None = None
@@ -83,7 +100,7 @@ class Overrides:
     n_lanes: int | None = None
     # video
     roi_px: tuple[int, int, int, int] | None = None
-    travel: str | None = None  # "auto" | "up" | "down" | ...
+    travel: str | None = None  # "auto" | "up" | "down"
     # content edits (applied after the relevant stage)
     note_edits: list[NoteEdit] = field(default_factory=list)
     text_edits: list[TextEdit] = field(default_factory=list)
