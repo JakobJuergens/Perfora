@@ -145,11 +145,12 @@ def _apply_text_edits(
             continue
         links = region.associated_note_ids
         if i >= len(texts) or region.scope != texts[i].scope:
-            links = (
-                associate(region.bbox_mm, ctx.notes, ctx.config)
-                if region.scope == TextScope.TIMELINE
-                else ()
-            )
+            links = ()
+            if region.scope == TextScope.TIMELINE:
+                box = region.bbox_mm
+                if ctx.lane_curve is not None:
+                    box = ctx.lane_curve.lane_box(box)
+                links = associate(box, ctx.notes, ctx.config)
 
         items = pending[i]
         if ("text", i) in ctx.overrides.resolved_reviews:

@@ -303,9 +303,10 @@ Other things that help:
 - **Scan on a plain, contrasting background** (a clean sheet works well).
   Leave some background visible around the roll. perfora samples the scan
   border and uses the full colour difference to find the paper, then straightens
-  and crops the roll, including a narrowing leader. If you use
-  `--physical-width-mm`, check the input preview. A strip of scanner bed left
-  in the crop changes the scale.
+  and crops the roll, including a narrowing leader. It follows gradual
+  shading into the dimmer side of the sheet. If you use `--physical-width-mm`,
+  check that the input preview includes both edges and no scanner rim. A
+  cropped edge or extra strip of background changes the scale.
 - A perforation is detected as "a spot that looks like the background, inside the
   roll". That works whether the holes show a bright scanner bed or a dark backing
   through them, and the background itself can never be mistaken for a hole.
@@ -608,6 +609,10 @@ the scope clears any scope review and updates the note links. Only
 Edits and resolutions use the original box indices. Removing a box renumbers
 the remaining references in the output queue.
 
+For a new text box, give `TextEdit` its position on the scan in millimetres.
+If the lane grid follows a bend, perfora accounts for it when linking the
+box to notes. The saved box stays where you drew it.
+
 #### Correcting notes
 
 Use `NoteEdit` to add, remove or move notes. For example, if the first note
@@ -653,10 +658,11 @@ white-on-black there, force the polarity with a config file:
 **Holes disappear in the shaded part of the scan.** Try
 `{"binarization_mode": "adaptive"}` in your [config file](#configuration---config).
 This compares each hole with nearby paper and handles both bright and dark
-holes. Check the notes around sharp shadows and writing, which can still
-look like holes. In a running session, call
-`session.apply_override(binarization_mode="adaptive")` and then
-`session.run_all()` to try it. Pass `None` as the override to go back to the
+holes. It works with the default paper-edge check for curvature. Check the
+notes around sharp shadows and writing, which can still look like holes.
+
+In a running session, call `session.apply_override(binarization_mode="adaptive")`
+and then `session.run_all()`. Set the override to `None` to return to the
 configured mode.
 
 **The lane lines drift away from the holes** across the width of the roll. Pass

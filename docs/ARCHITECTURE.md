@@ -698,7 +698,9 @@ Note edits and `("note", ref_id)` resolutions use the order from note assembly.
 Added notes follow in order of addition. The stage leaves gaps for deletions
 until all edits are applied. It then numbers the surviving notes for the
 document and its review queue. The text stage associates labels with this
-final list.
+final list. Detected and manually supplied boxes use scan coordinates.
+To link timeline text to the corrected grid, the text stage maps the box
+through `lane_curve` when present. The stored box stays in scan coordinates.
 
 A call to `apply_override` copies the supplied `resolved_reviews` set, even
 when the same call also changes a source setting. The set replaces any

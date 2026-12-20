@@ -11,6 +11,7 @@ import pytest
 from perfora import ImageSource, Session
 from perfora.config import Config
 from perfora.model.document import RollDocument, TextScope
+from perfora.pipeline.overrides import NoteEdit, TextEdit
 from perfora.pipeline.stages.text import TextStage
 from perfora.sources.base import RollImage
 from perfora.text.base import DetBox
@@ -20,10 +21,14 @@ from tests.fixtures.synth import RollSpec, render
 
 
 def _scan(
-    amplitude: float = 0.8, vary_width: bool = False
+    amplitude: float = 0.8, vary_width: bool = False, *,
+    regime: str = "bright_holes", illumination: float = 0.0, noise: float = 0.0,
 ) -> tuple[Session, RollDocument]:
     """Bend the paper and punches together, leaving all travel positions intact."""
-    spec = RollSpec(n_lanes=16, dpi=127, pitch_mm=3.2, roll_length_mm=160)
+    spec = RollSpec(
+        n_lanes=16, dpi=127, pitch_mm=3.2, roll_length_mm=160,
+        regime=regime, illumination=illumination, noise=noise,
+    )
     spec.notes = [
         (lane, u, u + 3)
         for lane in range(spec.n_lanes)
@@ -149,6 +154,68 @@ def test_explicit_grid_and_separate_axis_calibration() -> None:
     assert [n.lane for n in s.ctx.notes] == [i for i in range(16) for _ in range(8)]
     assert s.ctx.notes[0].u_start_mm == pytest.approx(14.0)
     assert not s.ctx.review
+
+
+@pytest.mark.parametrize("regime", ["bright_holes", "dark_holes"])
+def test_shaded_curve_keeps_quiet_lane_zero_and_mask(regime: str) -> None:
+    s, truth = _scan(regime=regime, illumination=0.45, noise=3)
+    s.apply_override(binarization_mode="adaptive")
+    s.run_to("notes")
+    # The bend moves paper and holes together. The 60 mm sheet stays
+    # 300 px wide at 127 dpi, even where the lighting is weakest.
+    mask = s.ctx.image.roll_mask
+    assert mask is not None
+    assert np.median(mask.sum(axis=1)) == pytest.approx(300, abs=1)
+    assert s.preview("lanes").summary["curvature_corrected"]
+    assert [n.lane for n in s.ctx.notes] == [n.lane for n in truth.notes]
+    preview = s.preview("preprocess").rasterize(s.ctx.image)
+    np.testing.assert_array_equal(preview[:, :, 0], s.ctx.mask * 255)
+
+    # Leave a silent lane before the first punch in the straightened grid.
+    holes = s.ctx.holes
+    s.apply_override(lane_v0_mm=5.4, lane_pitch_mm=3.2, n_lanes=17)
+    doc = s.run_all()
+    assert s.ctx.holes is holes
+    assert s.ctx.lane_curve is not None
+    assert doc.lane_model.v0_mm == 5.4
+    assert doc.lane_model.n_lanes == 17
+    for note, expected in zip(doc.notes, truth.notes, strict=True):
+        assert note.lane == expected.lane + 1
+        assert note.u_start_mm == pytest.approx(expected.u_start_mm, abs=0.2)
+        assert note.u_end_mm == pytest.approx(expected.u_end_mm, abs=0.2)
+    replay = Session.restore(json.loads(json.dumps(s.snapshot())), s.source)
+    assert replay.ctx.notes == doc.notes
+    assert replay.ctx.lane_curve is not None
+
+
+def test_manual_timeline_links_follow_curved_lanes_after_note_removal() -> None:
+    class Detector:
+        id = "fixture"
+
+        def detect(self, image: RollImage) -> list[DetBox]:
+            return [DetBox((29, 240, 2, 4))]
+
+    s, _ = _scan()
+    s.ctx.config = replace(s.ctx.config, header_frac=0.4)
+    s.apply_override(note_edits=[NoteEdit(op="remove", ref_id=0)])
+    s.run_to("notes")
+    stage = TextStage(TextEngine(Detector(), []))
+    stage.run(s.ctx)
+    (original,) = s.ctx.texts
+    assert original.scope == TextScope.GLOBAL_HEADER
+    assert not original.associated_note_ids
+
+    # Both boxes sit on the third punch of lane 0, now note index 1.
+    s.apply_override(text_edits=[
+        TextEdit(op="set_scope", ref_id=0, scope="timeline"),
+        TextEdit(op="add", text="p", scope="timeline", bbox_mm=(48, 5.8, 48.8, 6.2)),
+    ])
+    stage.run(s.ctx)
+    edited, added = s.ctx.texts
+    assert edited.associated_note_ids == added.associated_note_ids == (1,)
+    assert edited.bbox_mm == original.bbox_mm
+    assert added.bbox_mm.v_span == pytest.approx((5.8, 6.2))
+    assert edited.needs_review and not added.needs_review
 
 
 def test_extra_lanes_need_evidence_between_the_occupied_lanes() -> None:

@@ -64,7 +64,8 @@ class TextEdit:
         New :class:`~perfora.model.document.TextKind` *value* for
         ``"set_kind"``/``"add"``.
     bbox_mm : tuple[float, float, float, float] or None
-        ``(u0, v0, u1, v1)`` for an ``"add"`` of a missed box.
+        ``(u0, v0, u1, v1)`` in mm on the scan for an ``"add"`` of a missed
+        box. Lane curvature is applied only when linking the box to notes.
     """
 
     op: str

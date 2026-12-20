@@ -27,6 +27,14 @@ image only if the maximum exceeds the histogram's range. OpenCV selects
 and applies Otsu's threshold in the same integer bins. The original distance
 must also exceed `min_dist` to reject background noise.
 
+A single Otsu split can cut across a shaded sheet. For the crop,
+`ImageSource` sets `follow_shading=True`. Grow the foreground through
+connected pixels above the noise floor where the range of the 3×3 distance
+bins is at most a quarter of the threshold and at most twice the noise
+floor in the same units. This stops at a sharp change such as a scanner
+rim. Include the one-pixel border lost to the neighbourhood check, still
+requiring the original colour distance to exceed `min_dist`.
+
 The largest connected region, with its holes filled, gives the paper outline
 for deskewing and cropping. If no usable region is found, the quadrilateral
 fallback below finds the page corners. Supplying `page_corners_px` skips both
@@ -429,13 +437,16 @@ Boxes near a band boundary get `UNCERTAIN_SCOPE` review items.
 A `TIMELINE` box annotates the notes it spans along `u`.
 
 ```
-function associate(text_region, notes, config):
-    u0, u1 = text_region.bbox_mm.u_span
+function associate(text_region, notes, config, curve):
+    box = text_region.bbox_mm
+    if curve is present:
+        box = curve.lane_box(box)
+    u0, u1 = box.u_span
     pad = config.assoc_pad_mm                         # small tolerance
     hits = [i for i,n in enumerate(notes)
             if n.u_end_mm >= u0 - pad and n.u_start_mm <= u1 + pad]
-    if config.assoc_lane_aware:                       # optional: bias to nearby lanes
-        hits = filter_by_v_proximity(hits, text_region.bbox_mm.v_center, notes)
+    if config.assoc_lane_aware:
+        hits = [i for i in hits if box.v0 - pad <= notes[i].v_center_mm <= box.v1 + pad]
     text_region.associated_note_ids = tuple(hits)
     return text_region
 ```
@@ -446,8 +457,10 @@ Optional `category` tagging (e.g. recognizing dynamic words) is a thin lookup on
 top, never required for association.
 
 The text stage applies the same overlap test to manually added timeline boxes
-and boxes moved to the timeline. Moving a box to any global scope clears its
-note links.
+and boxes moved to the timeline. When a curve is active, map the box at its
+middle row before comparing it with lane centres. The saved box and review
+locations remain in scan coordinates. Moving a box to any global scope
+clears its note links.
 
 ---
 
