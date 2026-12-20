@@ -91,6 +91,9 @@ class Overrides:
     first used lane. Set ``lane_pitch_mm`` to supply the spacing in mm
     and ``n_lanes`` to include silent lanes beyond the last used lane.
 
+    Set ``lane_curvature=False`` to compare against the original grid.
+    ``True`` enables the paper-edge check and ``None`` uses the config.
+
     Entries in ``resolved_reviews`` accept all flags for a note or text region.
     Use ``("note", ref_id)`` or ``("text", ref_id)`` with the same index as
     :class:`NoteEdit` or :class:`TextEdit`, respectively.
@@ -112,6 +115,9 @@ class Overrides:
     text_edits: list[TextEdit] = field(default_factory=list)
     resolved_reviews: set[tuple[str, int]] = field(default_factory=set)
 
+    # None uses Config.lane_curvature. True still requires a validated fit.
+    lane_curvature: bool | None = None
+
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable snapshot of these overrides."""
         return {
@@ -125,6 +131,7 @@ class Overrides:
             "lane_pitch_mm": self.lane_pitch_mm,
             "lane_v0_mm": self.lane_v0_mm,
             "n_lanes": self.n_lanes,
+            "lane_curvature": self.lane_curvature,
             "roi_px": None if self.roi_px is None else list(self.roi_px),
             "travel": self.travel,
             "note_edits": [asdict(e) for e in self.note_edits],
@@ -166,6 +173,7 @@ class Overrides:
             lane_pitch_mm=d.get("lane_pitch_mm"),
             lane_v0_mm=d.get("lane_v0_mm"),
             n_lanes=d.get("n_lanes"),
+            lane_curvature=d.get("lane_curvature"),
             roi_px=(
                 None
                 if roi is None

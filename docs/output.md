@@ -92,10 +92,15 @@ mode; fix it by passing the true lane count with `--lanes N`.
 | Field | Meaning |
 |---|---|
 | `lane` | Which lane, counting from 0 across the roll. |
-| `v_center_mm` | Position **across** the roll. |
+| `v_center_mm` | Centre of the note's lane **across** the roll, in the straightened lane grid. |
 | `u_start_mm`, `u_end_mm` | Where the note begins and ends **along** the roll, measured from the start. |
 | `confidence` | A score based on the note's final length and how closely its holes line up with the lane. A manually chosen lane carries no penalty for misalignment. |
 | `pitch` | MIDI note number, when a lane→pitch mapping is known. `null` today — mapping lanes to pitches is on the roadmap, and depends on the roll standard. |
+
+On a curved scan the same lane can appear at different positions across the
+image. The note keeps one `v_center_mm` along its length. Text boxes stay in
+the scanned image's coordinates. The lane preview shows where the grid
+falls on the scan.
 
 The note's length is `u_end_mm - u_start_mm` (the Python model exposes it as
 `note.length_mm`). Notes aren't guaranteed to be sorted, so sort by `u_start_mm`

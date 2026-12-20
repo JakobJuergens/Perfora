@@ -55,6 +55,10 @@ pre-1.0, the public API may still change between minor versions.
 
 ### Added
 
+- The lane finder can follow rolls that bend sideways when both paper edges
+  are visible. It checks the fit on separate sections of the roll. Lane and
+  note previews follow the bend, and text stays linked to the nearby lanes.
+  Set `lane_curvature=False` in `Config` or a session to turn the check off.
 - **Pull-request workflow.** All work now reaches `main` through a pull request;
   `scripts/install-git-hooks.sh` installs a `pre-push` hook that refuses direct
   pushes to `main` (with a documented single-push override). GitHub's own branch
