@@ -135,6 +135,21 @@ def test_high_contrast_crop_excludes_scanner_rim(
     assert img.calibration.mm_per_px_v == 0.5
 
 
+def test_shaded_paper_keeps_its_width_inside_a_scanner_rim() -> None:
+    scan = np.full((500, 340, 3), 60, dtype=np.uint8)
+    scan[10:-10, 10:-10] = 90
+    # The global split falls within this ramp. Only the sharp steps at
+    # the rim and the edge of the paper are real boundaries.
+    ramp = np.linspace(115, 305, 260).clip(0, 255).astype(np.uint8)
+    scan[40:-40, 40:-40] = ramp[None, :, None]
+
+    img = ImageSource(scan, physical_width_mm=52.0).to_roll_image()
+
+    assert img.gray.shape == (420, 260)
+    assert img.calibration.mm_per_px_v == pytest.approx(0.2)
+    np.testing.assert_array_equal(img.gray[210], ramp)
+
+
 def test_segmentation_isolates_colored_roll_on_white() -> None:
     spec = RollSpec(cone_leader_mm=25.0, n_lanes=16)
     bgr, _gt = render_realistic(spec)

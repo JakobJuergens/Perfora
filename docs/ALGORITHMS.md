@@ -27,6 +27,14 @@ image only if the maximum exceeds the histogram's range. OpenCV selects
 and applies Otsu's threshold in the same integer bins. The original distance
 must also exceed `min_dist` to reject background noise.
 
+A single Otsu split can cut across a shaded sheet. For the crop,
+`ImageSource` sets `follow_shading=True`. Grow the foreground through
+connected pixels above the noise floor where the range of the 3×3 distance
+bins is at most a quarter of the threshold and at most twice the noise
+floor in the same units. This stops at a sharp change such as a scanner
+rim. Include the one-pixel border lost to the neighbourhood check, still
+requiring the original colour distance to exceed `min_dist`.
+
 The largest connected region, with its holes filled, gives the paper outline
 for deskewing and cropping. If no usable region is found, the quadrilateral
 fallback below finds the page corners. Supplying `page_corners_px` skips both
@@ -86,28 +94,37 @@ Notes:
 
 ## 2. Preprocess / binarize (stage: preprocess)
 
-Produce a clean binary `mask` where **True = perforation**.
+The boolean `mask` is true at perforations. When the source supplies a roll
+outline, only pixels inside it contribute to the threshold. Otherwise the
+whole image is treated as paper.
 
-Two illumination regimes exist and must both work:
-- **Backlit / transmissive scans:** holes are *bright* (light passes through).
-- **Reflective scans:** holes are *dark* (shadow / show-through of dark backing).
+`auto` uses a single Otsu threshold on the grey levels and treats the less
+common side as holes. `bright_holes` and `dark_holes` select a side explicitly.
+All three use the same global threshold.
 
-```
-function binarize(gray, mode="auto"):
-    if mode == "auto":
-        mode = "bright_holes" if median(border_region) < median(center_region)
-                              else "dark_holes"
-    if mode == "bright_holes":
-        thr = threshold_otsu(gray); mask = gray > thr
-    else:
-        thr = threshold_otsu(gray); mask = gray < thr
-    mask = remove_small_objects(mask, min_area_px)         # speckle
-    mask = binary_opening(mask, small_kernel)              # detach touching holes
-    return mask
-```
+Use `adaptive` for uneven lighting. A long punch can fill a neighbourhood
+along u. Across v, the paper to either side still gives a local reference.
 
-Adaptive thresholding (`threshold_sauvola`/local Otsu) is the fallback when the
-scan has uneven lighting. Expose the choice via `Config`.
+1. Estimate noise from the median absolute difference between adjacent rows.
+   Infer the polarity from the tails of the brightness differences around a
+   local mean. When dense chords make the tails similar, check the side
+   margins. A sparse scan may need a comparison of both polarities.
+2. Smooth the image slightly. Normalise both the mean and the blur by the
+   paper coverage so the scanner bed stays out of the estimate. Apply a
+   horizontal top-hat filter, reversing the sign for dark holes. The opening
+   estimates the local paper brightness. Exclude off-paper pixels from both
+   the minimum and maximum filters.
+3. Halve the filter radius while at least 95% of the original squared
+   contrast above the noise cutoff remains. This keeps the window small
+   enough to follow shading without assuming a lane pitch.
+4. Threshold at 40% of the peak contrast in a 9×9 neighbourhood. Set a lower
+   bound from the noise level and the spread of weak responses below an
+   Otsu split of the contrast image. This helps suppress scanner stripes.
+5. Require a brightness step on each side of a candidate run across v.
+   A single shadow edge usually gives just one step.
+
+All modes remove components smaller than `speckle_min_area_px` and apply a
+square binary opening of side `opening_kernel_px` before hole extraction.
 
 ---
 
@@ -269,10 +286,10 @@ used lane, with at least one lane. Silent lanes beyond the last hole need an
 explicit count.
 
 Map each original centroid into the chosen grid, subtracting the fitted
-linear drift exactly once. Assign it to the nearest lane, including
-the nearest edge lane for an out-of-grid hole. When the residual
-exceeds `lane_tol_frac * pitch`, note assembly flags the resulting note
-for `AMBIGUOUS_LANE` review.
+linear drift exactly once. A hole outside the grid goes to the nearest
+edge lane. If the absolute distance to the assigned lane exceeds
+`lane_tol_frac * pitch`, note assembly flags the note for
+`AMBIGUOUS_LANE` review.
 
 Travel positions, hole boxes and the source image stay unchanged. For text
 scope and note association, project the box at its middle row into the lane
@@ -399,21 +416,24 @@ Boxes near a band boundary get `UNCERTAIN_SCOPE` review items.
 A `TIMELINE` box annotates the notes it spans along `u`.
 
 ```
-function associate(text_region, notes, config):
-    u0, u1 = text_region.bbox_mm.u_span
+function associate(text_region, notes, config, curve):
+    box = text_region.bbox_mm
+    if curve is present:
+        box = curve.lane_box(box)
+    u0, u1 = box.u_span
     pad = config.assoc_pad_mm                         # small tolerance
     hits = [i for i,n in enumerate(notes)
             if n.u_end_mm >= u0 - pad and n.u_start_mm <= u1 + pad]
-    if config.assoc_lane_aware:                       # optional: bias to nearby lanes
-        hits = filter_by_v_proximity(hits, text_region.bbox_mm.v_center, notes)
+    if config.assoc_lane_aware:
+        hits = [i for i in hits if box.v0 - pad <= notes[i].v_center_mm <= box.v1 + pad]
     text_region.associated_note_ids = tuple(hits)
     return text_region
 ```
 
-So a handwritten "louder" sitting beside a passage attaches to exactly the notes
-in that `u`-range — answering "which notes were meant to be played louder".
-Optional `category` tagging (e.g. recognizing dynamic words) is a thin lookup on
-top, never required for association.
+The text stage uses the same overlap test for manually added timeline boxes
+and boxes moved to the timeline. On a curved roll, map the box at its middle
+row before comparing it with lane centres. Keep the saved box in scan
+coordinates. Moving a box to a global scope clears its links.
 
 ---
 
@@ -424,7 +444,7 @@ A single place builds `ReviewItem`s so thresholds stay consistent:
 - **Text:** `confidence < config.ocr_conf_min` → `LOW_OCR_CONFIDENCE`; a box with
   no recognizer output → `DETECTED_NOT_RECOGNIZED`; handwriting almost always
   lands here more than print — that is expected and is the point of the queue.
-- **Lanes:** residual > half-tolerance → `AMBIGUOUS_LANE`.
+- **Lanes:** absolute residual above `lane_tol_frac * pitch_mm` → `AMBIGUOUS_LANE`.
 - **Notes:** below min length or low endpoint sharpness → `SHORT_OR_NOISY_NOTE`.
 - **Scope:** box within `config.scope_edge_mm` of a band boundary →
   `UNCERTAIN_SCOPE`.

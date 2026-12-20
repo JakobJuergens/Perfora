@@ -294,9 +294,10 @@ Other things that help:
 - **Scan on a plain, contrasting background** (a clean sheet works well).
   Leave some background visible around the roll. perfora samples the scan
   border and uses the full colour difference to find the paper, then straightens
-  and crops the roll, including a narrowing leader. If you use
-  `--physical-width-mm`, check the input preview. A strip of scanner bed left
-  in the crop changes the scale.
+  and crops the roll, including a narrowing leader. It follows gradual
+  shading into the dimmer side of the sheet. If you use `--physical-width-mm`,
+  check that the input preview includes both edges and no scanner rim. A
+  cropped edge or extra strip of background changes the scale.
 - A perforation is detected as "a spot that looks like the background, inside the
   roll". That works whether the holes show a bright scanner bed or a dark backing
   through them, and the background itself can never be mistaken for a hole.
@@ -333,7 +334,7 @@ you're most likely to touch:
 | Option | Default | What it does |
 |--------|---------|--------------|
 | `bridge_gap_mm` | `0.5` | Max gap **along the roll** (mm) between two perforations in a lane that still merges into one note. Lower it (or set `0.0`) if distinct notes get merged; raise it (e.g. `1.5`) for chain-perforated rolls whose notes are dotted columns of holes. |
-| `binarization_mode` | `"auto"` | `auto`, `bright_holes`, `dark_holes`, or `adaptive`. Force the hole polarity if `auto` gets it wrong. |
+| `binarization_mode` | `"auto"` | `auto` uses one threshold. `bright_holes` and `dark_holes` force the polarity. Try `adaptive` for uneven lighting. |
 | `min_note_len_mm` | `1.0` | Notes shorter than this are flagged for review. |
 | `note_conf_min` | `0.5` | Notes below this confidence are flagged for review. |
 | `n_lanes` | `0` | `0` auto-detects the count. A positive count (or `--lanes N`) fixes the grid size. By itself it spans the outermost used lanes. A session can also fix the position of lane 0. See [Known lane count](#known-lane-count). |
@@ -560,6 +561,10 @@ session reuses the detected holes. Set the override to `None` to use the
 configured behaviour again. For a batch, pass `{"lane_curvature": false}`
 in the JSON file given to `--config`.
 
+For a new text box, give `TextEdit` its position on the scan in millimetres.
+If the grid follows a bend, perfora accounts for it when linking timeline
+text to notes. The saved box stays where you drew it.
+
 Thresholds live in a single `perfora.config.Config`; pass one to
 `process(..., config=...)` or use `--config file.json` on the command line (see
 [Configuration](#configuration---config)). The full API is documented at
@@ -575,6 +580,16 @@ holes didn't threshold cleanly. Try a better scan, pass the correct `--dpi`, or
 save `--preview-dir` and look at `__01_preprocess.png`. If the holes aren't
 white-on-black there, force the polarity with a config file:
 `{"binarization_mode": "bright_holes"}` (or `"dark_holes"`).
+
+**Holes disappear in the shaded part of the scan.** Try
+`{"binarization_mode": "adaptive"}` in your [config file](#configuration---config).
+This compares each hole with nearby paper and handles both bright and dark
+holes. It works with the default paper-edge check for curvature. Check the
+notes around sharp shadows and writing, which can still look like holes.
+
+In a running session, call `session.apply_override(binarization_mode="adaptive")`
+and then `session.run_all()`. Set the override to `None` to return to the
+configured mode.
 
 **The lane lines drift away from the holes** across the width of the roll. Pass
 the true lane count with `--lanes N`, which anchors the grid at both edges

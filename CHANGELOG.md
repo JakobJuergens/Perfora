@@ -9,19 +9,25 @@ pre-1.0, the public API may still change between minor versions.
 
 ### Fixed
 
-- Automatic cropping now keeps the full range of colour distances and applies
-  Otsu's threshold in the same bins used to compute it. A scanner rim could
-  otherwise be included in the crop and throw off `--physical-width-mm`.
+- Automatic cropping uses the full range of colour distances and applies
+  Otsu's threshold in the same bins used to compute it. It follows gradual
+  shading on the paper while excluding sharp scanner rims, which could
+  throw off `--physical-width-mm`.
 - Video registration could darken the reconstructed strip or report motion
   on a paused roll. Phase correlation now uses separate buffers with
   even dimensions. The sampler and optical-flow fallback read the original
   frames.
-
 - A session now keeps `lane_v0_mm` at the supplied position, including
   `0.0`, when the first lanes are silent. With a known count it also checks
   whether the last visible lane is really the last lane before fitting the
   spacing to it. Replaying an older snapshot with an explicit origin can
   change lane numbers. Saved roll documents are unchanged.
+- `binarization_mode="adaptive"` now compares perforations with nearby
+  paper for both bright and dark holes. Previously a detected roll outline
+  caused this mode to use a single global threshold. Without an outline it
+  could classify blank paper as holes. The default is still `"auto"`.
+- Adding a timeline box or changing its scope on a curved roll now uses the
+  same lane coordinates as the text detector when linking it to notes.
 
 ### Changed
 

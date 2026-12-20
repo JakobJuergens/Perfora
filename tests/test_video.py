@@ -115,6 +115,20 @@ def test_video_reconstruction_matches_flat(dpi: float) -> None:
     assert len(doc_vid.notes) <= len(gt.notes) + 2
 
 
+@pytest.mark.parametrize("regime", ["bright_holes", "dark_holes"])
+def test_adaptive_threshold_on_a_shaded_video(regime: str) -> None:
+    spec = _light(203.2)
+    spec.illumination = 0.4
+    spec.regime = regime
+    frames, _, truth = synth_video(spec, base_speed_px=1.5)
+    session = perfora.Session(VideoSource(frames, dpi=spec.dpi))
+    session.apply_override(binarization_mode="adaptive")
+    doc = session.run_all()
+    assert not session.preview("lanes").summary["curvature_corrected"]
+    assert doc.lane_model.n_lanes == spec.n_lanes
+    assert _match(doc.notes, truth.notes) == len(doc.notes) == len(truth.notes)
+
+
 def test_variable_speed_no_u_distortion() -> None:
     spec = _light()
     frames, _flat, gt = synth_video(
