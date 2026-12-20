@@ -167,6 +167,45 @@ def _outer_lane_anchors(
     return float(np.min(cols)), float(np.max(cols))
 
 
+def _anchored_fit(
+    d: NDArray[np.float64],
+    cols: NDArray[np.float64],
+    pitch_guess: float,
+    v0_px: float,
+    n_lanes: int | None,
+    fixed_pitch: bool,
+) -> tuple[float, float]:
+    """Return (pitch in px, mean squared error in pitches) for a fixed lane zero.
+
+    The rightmost used lane needn't be the last lane. Compare the local
+    spacing with a grid through that peak, keeping the origin fixed in both.
+    """
+
+    last = n_lanes - 1 if n_lanes is not None else None
+
+    def error(pitch: float) -> float:
+        index = (cols - v0_px) / pitch
+        nearest = np.clip(np.rint(index), 0, last)
+        # Limit the influence of stray holes outside either end of the grid.
+        return float(np.mean(np.minimum(np.abs(index - nearest), 0.5) ** 2))
+
+    if fixed_pitch:
+        return pitch_guess, error(pitch_guess)
+    pitch, _ = comb_fit(d, pitch_guess)
+    loss = error(pitch)
+    if last is None or last < 1:
+        return pitch, loss
+
+    # A measured grid that runs off the scan cannot fit the full count.
+    left, right = _outer_lane_anchors(d, cols, pitch_guess)
+    end_fit = (right - v0_px) / last
+    if right > left and end_fit >= 1.0:
+        end_loss = error(end_fit)
+        if v0_px + last * pitch >= len(d) or end_loss < loss:
+            return end_fit, end_loss
+    return pitch, loss
+
+
 def _windowed_pitch(
     holes: list[Hole],
     n_rows: int,
@@ -279,53 +318,76 @@ class LaneFinding:
             # Known count: snap the measured pitch to the octave implied by the
             # roll width, correcting a doubled/halved-pitch detection error.
             if known_n is not None and known_n > 1:
-                pitch_guess = _snap_octave(pitch_guess, n_cols / known_n)
+                expected = n_cols / known_n
+                if ov.lane_v0_mm is not None:
+                    # Wide margins alone don't justify doubling the pitch.
+                    # Only consider it if the holes extend far enough.
+                    span = float(cols.max()) - ov.lane_v0_mm / mm_v
+                    expected = min(expected, max(pitch_guess, span / (known_n - 1)))
+                pitch_guess = _snap_octave(pitch_guess, expected)
 
         # --- residual-skew refine: the slope that makes lanes most vertical --
         # (handles drift that a coarse deskew leaves on very long rolls)
-        slope = _refine_skew(rows, cols, weights, n_cols, pitch_guess, cfg)
+        v0_mm = ov.lane_v0_mm
+        pitch_mm = ov.lane_pitch_mm
+        slope = 0.0
+        # A single row cannot establish drift along the roll.
+        if v0_mm is None or np.ptp(rows) > 0:
+            slope = _refine_skew(rows, cols, weights, n_cols, pitch_guess, cfg)
         adj = cols - slope * rows
         d = _density_from_cols(adj, weights, n_cols, cfg.density_sigma_px)
-        ctx.debug["v_density"] = d
-        ctx.debug["lane_skew_mm"] = slope * (mm_v / mm_u)
 
-        # --- pitch + offset on the deskewed columns (local measurement) -----
-        if ov.lane_pitch_mm is not None:
+        # --- pitch + offset on the deskewed columns -------------------------
+        if v0_mm is not None:
+            v0_px = v0_mm / mm_v
+            fixed_pitch = pitch_mm is not None
+            pitch_px, error = _anchored_fit(
+                d, adj, pitch_guess, v0_px, known_n, fixed_pitch
+            )
+            # The skew search allows any phase. Keep the original columns if
+            # they fit the supplied lane zero at least as well.
+            if slope != 0.0:
+                raw_pitch, raw_error = _anchored_fit(
+                    d0, cols, pitch_guess, v0_px, known_n, fixed_pitch
+                )
+                if raw_error <= error:
+                    pitch_px, slope, adj, d = raw_pitch, 0.0, cols, d0
+            if pitch_mm is None:
+                pitch_mm = pitch_px * mm_v
+            # An unknown count includes silent leading lanes. Holes before
+            # the supplied origin stay off-grid for review.
+            last = round((float(adj.max()) * mm_v - v0_mm) / pitch_mm)
+            n_lanes = max(0, last) + 1
+        else:
+            # The fitted phase is only known modulo one pitch. Number the
+            # leftmost used lane zero and count the span of observed lanes.
             pitch_px = pitch_guess
-        else:
-            pitch_px, _v0u = comb_fit(d, pitch_guess)
-        if ov.lane_v0_mm is not None:
-            v0_raw = ov.lane_v0_mm / mm_v
-        else:
-            _p, v0_raw = comb_fit(d, pitch_px)
+            if pitch_mm is None:
+                pitch_px, _ = comb_fit(d, pitch_guess)
+            _, phase = comb_fit(d, pitch_px)
+            idx = np.round((adj - phase) / pitch_px).astype(int)
+            first = int(idx.min())
+            v0_mm = (phase + first * pitch_px) * mm_v
+            n_lanes = int(idx.max()) - first + 1
+            if known_n is not None and known_n > 1 and pitch_mm is None:
+                # Count alone spans the two outermost used lanes.
+                left_px, right_px = _outer_lane_anchors(d, adj, pitch_guess)
+                if right_px > left_px:
+                    pitch_px = (right_px - left_px) / (known_n - 1)
+                    v0_mm = left_px * mm_v
+            pitch_mm = pitch_px * mm_v
 
-        # normalise so the leftmost used lane is index 0, count the span
-        idx = np.round((adj - v0_raw) / pitch_px).astype(int)
-        min_idx = int(idx.min())
-        max_idx = int(idx.max())
-        v0_px = v0_raw + min_idx * pitch_px
-        n_lanes = max_idx - min_idx + 1
-
-        # --- known count: span exactly N lanes between the outer used lanes --
-        # Anchoring *both* ends (leftmost and rightmost used lane) guarantees the
-        # grid reaches every hole — lane 0 through the leftmost, lane N-1 through
-        # the rightmost — instead of extending a locally-measured pitch that can
-        # fall short on the far side.
         if known_n is not None:
             n_lanes = known_n
             confidence = 1.0
             if method != "override":
                 method = "fixed-count"
-            if known_n > 1 and ov.lane_pitch_mm is None:
-                left_px, right_px = _outer_lane_anchors(d, adj, pitch_guess)
-                if right_px > left_px:
-                    pitch_px = (right_px - left_px) / (known_n - 1)
-                    if ov.lane_v0_mm is None:
-                        v0_px = left_px
 
+        ctx.debug["v_density"] = d
+        ctx.debug["lane_skew_mm"] = slope * (mm_v / mm_u)
         ctx.lane_model = LaneModel(
-            pitch_mm=pitch_px * mm_v,
-            v0_mm=v0_px * mm_v,
+            pitch_mm=pitch_mm,
+            v0_mm=v0_mm,
             n_lanes=n_lanes,
             confidence=float(confidence),
             method=method,

@@ -329,7 +329,7 @@ you're most likely to touch:
 | `binarization_mode` | `"auto"` | `auto`, `bright_holes`, `dark_holes`, or `adaptive`. Force the hole polarity if `auto` gets it wrong. |
 | `min_note_len_mm` | `1.0` | Notes shorter than this are flagged for review. |
 | `note_conf_min` | `0.5` | Notes below this confidence are flagged for review. |
-| `n_lanes` | `0` | Known number of lanes (keyboard keys). `0` auto-detects. Set it to the real count (or use `--lanes N`) to treat it as ground truth: the count is forced and exactly that many equally-spaced lanes are fit across the roll, octave-correcting the pitch and removing far-edge drift. See [Known lane count](#known-lane-count). |
+| `n_lanes` | `0` | `0` auto-detects the count. A positive count (or `--lanes N`) fixes the grid size. By itself it spans the outermost used lanes. A session can also fix the position of lane 0. See [Known lane count](#known-lane-count). |
 | `lane_tol_frac` | `0.25` | How far (as a fraction of lane pitch) a hole may sit from a lane centre before it's flagged `ambiguous_lane`. |
 | `max_image_px` | `32000` | Longest side a scan is downscaled to before processing (see [Resolution](#resolution-and-hole-detection)). Keep it under 32767 (an OpenCV limit); lower it if you hit memory pressure. |
 | `opening_kernel_px` | `3` | Morphological-opening kernel that **detaches touching perforations**. Increase to `4`–`5` to split adjacent holes that merge into one blob; too large erodes small holes. |
@@ -380,22 +380,36 @@ number is treated as ground truth:
 uv run perfora -i roll.tif -o roll.perfora.json --dpi 600 --lanes 88
 ```
 
-(or `{"n_lanes": 88}` in `--config`). When set, perfora:
+(or `{"n_lanes": 88}` in `--config`). The count alone affects the fit in three ways.
 
-1. **forces the reported lane count** to exactly that number.
-2. **octave-corrects the measured pitch** against the roll width. If the
+1. perfora **sets the reported lane count** to exactly that number.
+2. It **octave-corrects the measured pitch** against the roll width. If the
    detector latched onto twice or half the true spacing, which is the classic
    periodicity failure, the known count snaps it back.
-3. **anchors exactly N equally-spaced lanes between the outermost used lanes**:
-   lane 0 through the leftmost hole, lane N-1 through the rightmost, instead of
-   laying down a locally-measured pitch. Anchoring both ends is what guarantees
-   the grid reaches every hole. Otherwise a tiny pitch error compounds across a
-   wide many-lane roll into a full lane of drift, and the far-side holes get no
-   lane at all.
+3. It **fits N equally spaced lanes between the outermost used lanes**. This
+   limits drift across wide rolls, but assumes both edge lanes have holes.
 
-The spacing still comes from *your* holes (the outermost used lanes set it) and
-the lanes stay equally spaced. Leave it at the default `0` to auto-detect.
-`--lanes` wins over an `n_lanes` in `--config`.
+`--lanes` wins over `n_lanes` in `--config`. Leave the count at `0` to
+auto-detect it.
+
+If you know where lane 0 sits, pass its centre in millimetres from the left edge
+of the straightened roll to a [Session](#driving-the-pipeline-stage-by-stage).
+For example, with lane 0 at 6 mm and a 3 mm pitch, a hole at 15 mm belongs to
+lane 3 even if lanes 0–2 are silent.
+
+```python
+import perfora
+
+s = perfora.Session(perfora.ImageSource("roll.tif", dpi=600))
+s.apply_override(lane_v0_mm=6.0, lane_pitch_mm=3.0, n_lanes=16)
+doc = s.run_all()
+```
+
+Omit `lane_pitch_mm` to measure the spacing. With an explicit origin, the
+automatic count extends from lane 0 through the last used lane. Supply
+`n_lanes` to include silent lanes beyond it. `lane_v0_mm=0.0` puts lane 0 at
+the edge. Use `s.apply_override(lane_v0_mm=None)` to go back to numbering
+from the first used lane.
 
 The full list (binarization, hole, lane, note, video, scope and review
 thresholds) is the `Config` dataclass in
