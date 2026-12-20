@@ -19,6 +19,19 @@ assumes **rows = u, columns = v**.
 Goal: from a raw scan that may be rotated, skewed, and surrounded by background,
 produce a tight, axis-aligned `RollImage` plus a `Calibration`.
 
+By default, `ImageSource` estimates the background colour from the median of
+each BGR channel around the scan border. It measures each pixel's Euclidean
+distance from that colour. Even with 8-bit channels the distance can reach
+`255 × √3`, so `foreground_mask` uses a 16-bit histogram. It rescales the distance
+image only if the maximum exceeds the histogram's range. OpenCV selects
+and applies Otsu's threshold in the same integer bins. The original distance
+must also exceed `min_dist` to reject background noise.
+
+The largest connected region, with its holes filled, gives the paper outline
+for deskewing and cropping. If no usable region is found, the quadrilateral
+fallback below finds the page corners. Supplying `page_corners_px` skips both
+detection steps and goes straight to the perspective warp.
+
 ```
 function deskew_and_crop(raw_bgr, dpi, physical_width_mm):
     gray = to_gray(raw_bgr)

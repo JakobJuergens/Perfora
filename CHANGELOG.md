@@ -27,6 +27,9 @@ pre-1.0, the public API may still change between minor versions.
   `roi_px` and `travel` for videos, including when restoring a snapshot.
   Changing one of these settings mid-run rebuilds the image and clears the
   old stage results.
+- Automatic cropping now keeps the full range of colour distances and applies
+  Otsu's threshold in the same bins used to compute it. A scanner rim could
+  otherwise be included in the crop and throw off `--physical-width-mm`.
 
 ### Changed
 

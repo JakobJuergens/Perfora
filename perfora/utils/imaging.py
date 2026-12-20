@@ -50,16 +50,25 @@ def foreground_mask(
 ) -> NDArray[np.bool_]:
     """Boolean mask of pixels that differ from the background colour ``bg``.
 
-    The threshold is Otsu on the colour-distance image, floored at ``min_dist``
-    so a near-uniform image does not produce a noise mask.
+    Otsu separates bins of Euclidean BGR distance. The original distance
+    must also exceed ``min_dist`` to reject near-background noise.
     """
     img = bgr if bgr.ndim == 3 else cv2.cvtColor(bgr, cv2.COLOR_GRAY2BGR)
     dist = np.linalg.norm(img.astype(np.float32) - bg, axis=2)
-    otsu, _ = cv2.threshold(
-        dist.astype(np.uint8), 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU
+    above_min = dist > min_dist
+
+    # Even 8-bit colours can be 255 * sqrt(3) apart. Keep unit bins unless
+    # a higher-depth scan exceeds OpenCV's 16-bit range for Otsu.
+    limit = np.iinfo(np.uint16).max
+    peak = dist.max()
+    if peak > limit:
+        dist *= limit / peak
+
+    # Use OpenCV's mask so the comparison uses the same bins as the histogram.
+    _, foreground = cv2.threshold(
+        dist.astype(np.uint16), 0, 1, cv2.THRESH_BINARY | cv2.THRESH_OTSU
     )
-    thr = max(min_dist, float(otsu))
-    return np.asarray(dist > thr, dtype=np.bool_)
+    return np.asarray(np.logical_and(foreground, above_min), dtype=np.bool_)
 
 
 def largest_filled_region(mask: NDArray[np.bool_]) -> NDArray[np.bool_]:
