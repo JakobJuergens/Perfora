@@ -45,8 +45,9 @@ class TextStage:
         if ctx.lane_model is None:
             return
         engine = self._get_engine()
+        options = {"to_lane_frame": ctx.lane_curve.lane_box} if ctx.lane_curve else {}
         texts, reviews = engine.run(
-            ctx.image, ctx.lane_model, ctx.notes, ctx.config
+            ctx.image, ctx.lane_model, ctx.notes, ctx.config, **options
         )
         texts = _apply_text_edits(texts, ctx.overrides.text_edits)
         ctx.texts = texts

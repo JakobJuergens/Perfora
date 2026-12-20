@@ -17,6 +17,12 @@ pre-1.0, the public API may still change between minor versions.
   even dimensions. The sampler and optical-flow fallback read the original
   frames.
 
+- A session now keeps `lane_v0_mm` at the supplied position, including
+  `0.0`, when the first lanes are silent. With a known count it also checks
+  whether the last visible lane is really the last lane before fitting the
+  spacing to it. Replaying an older snapshot with an explicit origin can
+  change lane numbers. Saved roll documents are unchanged.
+
 ### Changed
 
 - **`CLAUDE.md` is now `AGENTS.md`.** The project contract is tool-agnostic, so
@@ -31,6 +37,10 @@ pre-1.0, the public API may still change between minor versions.
 
 ### Added
 
+- The lane finder can follow rolls that bend sideways when both paper edges
+  are visible. It checks the fit on separate sections of the roll. Lane and
+  note previews follow the bend, and text stays linked to the nearby lanes.
+  Set `lane_curvature=False` in `Config` or a session to turn the check off.
 - **Pull-request workflow.** All work now reaches `main` through a pull request;
   `scripts/install-git-hooks.sh` installs a `pre-push` hook that refuses direct
   pushes to `main` (with a documented single-push override). GitHub's own branch
@@ -41,14 +51,6 @@ pre-1.0, the public API may still change between minor versions.
   update type from Dependabot's metadata, and a second job merges the pull
   request once the CI workflow has succeeded for that commit. Major updates
   still wait for a human.
-
-### Fixed
-
-- A session now keeps `lane_v0_mm` at the supplied position, including
-  `0.0`, when the first lanes are silent. With a known count it also checks
-  whether the last visible lane is really the last lane before fitting the
-  spacing to it. Replaying an older snapshot with an explicit origin can
-  change lane numbers. Saved roll documents are unchanged.
 
 ## [0.1.0] — 2026-07-26
 

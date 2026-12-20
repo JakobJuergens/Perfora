@@ -128,6 +128,11 @@ class Config:
     #: ``uncertain_scope``.
     scope_edge_mm: float = 2.0
 
+    # -- Lane curvature (§4.4) -------------------------------------------- #
+    #: Try correcting lane positions from the two paper edges. Enabled by
+    #: default. The correction must improve alignment on held-out bands.
+    lane_curvature: bool = True
+
     def to_params(self) -> dict[str, float | int | str | bool]:
         """Return all fields as a flat dict.
 
