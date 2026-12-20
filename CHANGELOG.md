@@ -35,6 +35,12 @@ pre-1.0, the public API may still change between minor versions.
   even dimensions. The sampler and optical-flow fallback read the original
   frames.
 
+- A session now keeps `lane_v0_mm` at the supplied position, including
+  `0.0`, when the first lanes are silent. With a known count it also checks
+  whether the last visible lane is really the last lane before fitting the
+  spacing to it. Replaying an older snapshot with an explicit origin can
+  change lane numbers. Saved roll documents are unchanged.
+
 ### Changed
 
 - **`CLAUDE.md` is now `AGENTS.md`.** The project contract is tool-agnostic, so

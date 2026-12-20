@@ -85,6 +85,12 @@ class Overrides:
     frame pixels and ``travel`` selects ``"auto"``, ``"up"`` or ``"down"``.
     A value of ``None`` keeps the corresponding source constructor setting.
 
+    ``lane_v0_mm`` fixes the centre of lane 0 on the cross axis ``v`` at
+    ``u = 0``, in millimetres from the edge of the straightened roll.
+    A value of ``0.0`` is valid. With ``None``, numbering starts at the
+    first used lane. Set ``lane_pitch_mm`` to supply the spacing in mm
+    and ``n_lanes`` to include silent lanes beyond the last used lane.
+
     Entries in ``resolved_reviews`` accept all flags for a note or text region.
     Use ``("note", ref_id)`` or ``("text", ref_id)`` with the same index as
     :class:`NoteEdit` or :class:`TextEdit`, respectively.

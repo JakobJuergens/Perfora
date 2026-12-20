@@ -63,13 +63,10 @@ class Config:
     hole_split_min_distance_px: int = 4
 
     # -- Lane finding (§4) ------------------------------------------------ #
-    #: Known number of lanes (keyboard keys). ``0`` means auto-detect the count
-    #: from the holes. When set to a positive value it is treated as ground
-    #: truth: the count is forced to exactly this many and that many equally-
-    #: spaced lanes are anchored between the outermost used lanes (lane 0 through
-    #: the leftmost hole, lane N-1 through the rightmost), so the grid spans every
-    #: hole end-to-end instead of a locally-measured pitch drifting off the far
-    #: edge.
+    #: Known number of lanes (keyboard keys). ``0`` auto-detects the count
+    #: through the last used lane. A positive count fixes the grid size.
+    #: By itself it spans the outermost used lanes. A session can also set
+    #: ``lane_v0_mm`` to keep lane 0 fixed even when edge lanes are silent.
     n_lanes: int = 0
     #: Gaussian smoothing (px) of the cross-axis hole-density profile.
     density_sigma_px: float = 1.5

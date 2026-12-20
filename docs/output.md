@@ -67,10 +67,10 @@ proportions are still correct; the absolute millimetre scale isn't.
 | Field | Meaning |
 |---|---|
 | `pitch_mm` | Centre-to-centre distance between neighbouring lanes. Everything downstream depends on this one. |
-| `v0_mm` | Where lane 0 sits across the roll. |
-| `n_lanes` | How many lanes the grid has (silent lanes included). |
+| `v0_mm` | Centre of lane 0 across the roll in mm at `u = 0`. A session's `lane_v0_mm` fixes this position even if the lane is silent. |
+| `n_lanes` | Number of lanes in the grid. An automatic count ends at the last used lane. |
 | `confidence` | How well the grid fits the holes that were found. |
-| `method` | How it was obtained: `comb-fit` (measured from the holes) or `fixed-count` (you supplied `--lanes N`, treated as ground truth). |
+| `method` | How the grid was found, e.g. `comb-fit` for measured spacing, `fixed-count` for a known count or `override` for a supplied pitch. |
 
 This roll was measured at 2.9974 mm and was generated at exactly 3.0 mm. A pitch
 that comes out exactly double or half what you expect is the classic failure
