@@ -9,6 +9,15 @@ pre-1.0, the public API may still change between minor versions.
 
 ### Fixed
 
+- Automatic perforation detection now checks the global threshold against
+  the paper margins and uses local contrast when the split is unreliable.
+  It also checks for a second group of fainter punches. Global modes
+  keep each histogram bin intact. The preprocess preview reports
+  `threshold_method`. Replaying a session can change its mask and notes.
+- Optional watershed splitting keeps separate punches near the crop edge
+  and counts a flat ridge along a long slot as one seed. A thin bridge
+  between two slots no longer seeds a third region.
+
 - The fallback pitch estimator could double the spacing on a noisy profile
   when the peaks fell just inside the tolerance on both sides of a line.
   It now checks whether alternating peaks cancel at the longer period.

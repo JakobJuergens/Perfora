@@ -98,9 +98,28 @@ The boolean `mask` is true at perforations. When the source supplies a roll
 outline, only pixels inside it contribute to the threshold. Otherwise the
 whole image is treated as paper.
 
-`auto` uses a single Otsu threshold on the grey levels and treats the less
-common side as holes. `bright_holes` and `dark_holes` select a side explicitly.
-All three use the same global threshold.
+Otsu returns the last dark histogram bin. Use the *upper edge* of that
+bin as the first bright value. For an 8-bit scan each level has its own
+bin. For floats, use the same 256 equal-width bins to compute and apply
+the threshold. An empty or uniform sheet has no holes. `bright_holes`
+and `dark_holes` explicitly select one side of this split.
+
+In `auto`, start with the less common side as holes. Keep a global
+threshold when the following checks pass.
+
+- The difference in class means exceeds three times the sum of their
+  standard deviations. Otherwise shading may have split the paper itself.
+- The proposed holes reach either margin on at most half the paper rows,
+  and both margins on at most half the rows containing candidates.
+  A dense chord can reverse the minority rule. A shadow can cover a margin.
+
+Before the margin check, look for a second group of fainter punches on
+the paper side of the cut. Move the cut to the largest gap between
+occupied levels on that side only if it spans at least ten grey levels
+(scaled for normalised floats) and a majority remains paper.
+
+If either check fails, run the local method below. The preprocess summary
+reports the method used as `threshold_method`.
 
 Use `adaptive` for uneven lighting. A long punch can fill a neighbourhood
 along u. Across v, the paper to either side still gives a local reference.
@@ -143,6 +162,14 @@ function extract_holes(mask, calibration, config):
         holes.append(Hole(bbox_px=r.bbox, centroid_px=r.centroid, area_px=r.area))
     return holes
 ```
+
+With `hole_split_watershed` enabled, pad the mask with background before
+computing the Euclidean distance transform. Select peaks at least
+`hole_split_min_distance_px` apart inside each connected component. Keep
+a single marker label per connected regional maximum. A flat ridge along a
+slot is one maximum. A flat bridge that reaches higher values at its ends
+isn't a maximum. Flood the negative distances inside the mask, remove
+the padding and apply the same area and solidity checks to each region.
 
 Hole centroids feed the lane-finder; hole bounding boxes (in `u`) feed note
 assembly. Keep everything in pixels here; convert to mm only when leaving the

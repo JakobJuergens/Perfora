@@ -298,9 +298,11 @@ Other things that help:
   shading into the dimmer side of the sheet. If you use `--physical-width-mm`,
   check that the input preview includes both edges and no scanner rim. A
   cropped edge or extra strip of background changes the scale.
-- A perforation is detected as "a spot that looks like the background, inside the
-  roll". That works whether the holes show a bright scanner bed or a dark backing
-  through them, and the background itself can never be mistaken for a hole.
+- Holes can show a bright scanner bed or a dark backing. The default
+  `auto` mode uses a global threshold when paper and holes are clearly
+  separated. It checks the paper margins too, since a dense chord can
+  cover more than half the paper. If either check fails, it compares
+  punches with the paper beside them.
 - Very large scans are downscaled before processing (longest side capped at
   32000 px). The calibration is adjusted with them, so your millimetres stay
   correct.
@@ -334,7 +336,7 @@ you're most likely to touch:
 | Option | Default | What it does |
 |--------|---------|--------------|
 | `bridge_gap_mm` | `0.5` | Max gap **along the roll** (mm) between two perforations in a lane that still merges into one note. Lower it (or set `0.0`) if distinct notes get merged; raise it (e.g. `1.5`) for chain-perforated rolls whose notes are dotted columns of holes. |
-| `binarization_mode` | `"auto"` | `auto` uses one threshold. `bright_holes` and `dark_holes` force the polarity. Try `adaptive` for uneven lighting. |
+| `binarization_mode` | `"auto"` | `auto` checks the global split and margins, then uses local contrast if needed. `bright_holes` and `dark_holes` force a global polarity. `adaptive` always uses local contrast. |
 | `min_note_len_mm` | `1.0` | Notes shorter than this are flagged for review. |
 | `note_conf_min` | `0.5` | Notes below this confidence are flagged for review. |
 | `n_lanes` | `0` | `0` auto-detects the count. A positive count (or `--lanes N`) fixes the grid size. By itself it spans the outermost used lanes. A session can also fix the position of lane 0. See [Known lane count](#known-lane-count). |
@@ -345,8 +347,8 @@ you're most likely to touch:
 | `speckle_min_area_px` | `9` | Connected components smaller than this (px) are dropped as speckle. Lower it if genuinely small holes are being removed. |
 | `min_hole_area_mm2` / `max_hole_area_mm2` | `0.5` / `200` | Size gates (mm²) that reject speckle and tears. |
 | `min_solidity` | `0.7` | Minimum blob solidity. Two holes joined by a thin bridge form a low-solidity "dumbbell"; raise this to reject them. |
-| `hole_split_watershed` | `false` | Split **touching** perforations with a distance-transform watershed. Good for round holes that merge side-by-side; leave off for slot-shaped perforations, it can over-split them. |
-| `hole_split_min_distance_px` | `4` | Minimum separation (px) between hole centres for the watershed — roughly the smallest hole spacing to resolve. |
+| `hole_split_watershed` | `false` | Split touching perforations by watershed. A flat ridge along a slot counts as one seed. Uneven slots can still split. |
+| `hole_split_min_distance_px` | `4` | Minimum separation (px) between watershed peaks within a component. Separate components keep their own seeds. |
 | `ocr_conf_min` | `0.5` | Recognised text below this confidence is flagged for review. |
 
 ### Resolution and hole detection
@@ -366,11 +368,10 @@ were joined in the binary mask. In order of effect:
    thin connections between touching blobs. Don't overdo it or small holes
    vanish.
 3. **Raise `min_solidity`** to reject merged "dumbbell" blobs outright.
-4. **Enable watershed splitting** for perforations that genuinely touch, with no
-   gap at all: `hole_split_watershed: true`. It cuts touching blobs apart at
-   their necks using a distance-transform watershed, seeded by hole centres kept
-   `hole_split_min_distance_px` apart. Best for round holes; it can over-split
-   long slot-shaped perforations, so leave it off for slot rolls.
+4. **Enable watershed splitting** with `hole_split_watershed: true` for
+   perforations joined by a narrow neck. Check the boxes in the holes
+   preview. A straight slot stays whole, but a slot of varying width can
+   have several peaks. Increase `hole_split_min_distance_px` if needed.
 5. Merging *along the roll* (a column of holes fused into one note) is a
    different knob: `bridge_gap_mm`, set lower or to `0.0`.
 
@@ -600,11 +601,13 @@ save `--preview-dir` and look at `__01_preprocess.png`. If the holes aren't
 white-on-black there, force the polarity with a config file:
 `{"binarization_mode": "bright_holes"}` (or `"dark_holes"`).
 
-**Holes disappear in the shaded part of the scan.** Try
+**Holes disappear in the shaded part of the scan.** Check the
+`preprocess` preview. Its summary shows the requested `mode` and the
+`threshold_method` actually used. If it says `global`, try
 `{"binarization_mode": "adaptive"}` in your [config file](#configuration---config).
-This compares each hole with nearby paper and handles both bright and dark
-holes. It works with the default paper-edge check for curvature. Check the
-notes around sharp shadows and writing, which can still look like holes.
+This forces a comparison with nearby paper. If it already says `adaptive`,
+check the crop and the paper margins. Sharp shadows and writing can still
+look like holes.
 
 In a running session, call `session.apply_override(binarization_mode="adaptive")`
 and then `session.run_all()`. Set the override to `None` to return to the
