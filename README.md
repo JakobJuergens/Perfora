@@ -309,9 +309,11 @@ Other things that help:
   cropped edge or extra strip of background changes the scale.
 - Holes can show a bright scanner bed or a dark backing. The default
   `auto` mode uses a global threshold when paper and holes are clearly
-  separated. It checks the paper margins too, since a dense chord can
-  cover more than half the paper. If either check fails, it compares
-  punches with the paper beside them.
+  separated. It can pick up a second group of fainter punches if there's
+  a clear gap between their brightness and the paper's. It also checks
+  the margins, since a dense chord can cover more than half the paper.
+  If the global split looks unreliable, it compares punches with the
+  paper beside them.
 - Very large scans are downscaled before processing (longest side capped at
   32000 px). The calibration is adjusted with them, so your millimetres stay
   correct.

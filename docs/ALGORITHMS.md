@@ -116,7 +116,9 @@ threshold when the following checks pass.
 Before the margin check, look for a second group of fainter punches on
 the paper side of the cut. Move the cut to the largest gap between
 occupied levels on that side only if it spans at least ten grey levels
-(scaled for normalised floats) and a majority remains paper.
+(scaled for normalised floats) and a majority remains paper. The gap must
+also be wider than each of the two groups it separates. This helps reject
+intermediate shades left by interpolation when aligning video frames.
 
 If either check fails, run the local method below. The preprocess summary
 reports the method used as `threshold_method`.

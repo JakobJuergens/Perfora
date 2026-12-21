@@ -55,7 +55,10 @@ def _global_split(
         k = int(gaps.argmax())
         scale = 255 if edges[0] >= 0 and edges[-1] <= 1 else 1
         step = float(edges[1] - edges[0]) * scale
-        if gaps[k] * step >= 10:
+        # Resampling can leave gaps between intermediate edge tones.
+        # Require two clusters narrower than the gap between them.
+        span = max(occupied[k] - occupied[0], occupied[-1] - occupied[k + 1])
+        if gaps[k] * step >= 10 and gaps[k] > span:
             boundary = int(occupied[k + 1])
             if 2 * background[:boundary].sum() > values.size:
                 split = boundary if holes_bright else len(counts) - boundary
