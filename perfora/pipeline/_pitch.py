@@ -82,7 +82,10 @@ def centroid_skew(
         phases = (cols - slope * rows) / pitch
         return float(abs(np.exp(2j * np.pi * phases).mean()))
 
-    return float(max([0.0, *slopes], key=score))
+    best = float(max([0.0, *slopes], key=score))
+    # A subpixel shift across a short training band can extrapolate to
+    # several pixels on the held-out band. Keep the original axis then.
+    return best if abs(best) * np.ptp(rows) >= 1.0 else 0.0
 
 
 def harmonic_alternative(

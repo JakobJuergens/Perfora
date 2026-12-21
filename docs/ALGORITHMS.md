@@ -261,7 +261,9 @@ along `u`. Search small linear slopes by subtracting the drift from the hole
 columns. For a whole-roll estimate, maximise the magnitude of the mean
 complex phase at the measured frequency. This keeps subpixel positions
 intact. Rounding the columns before scoring can introduce a spurious tilt,
-especially on a small set of bands. For the fallback, use the strongest
+especially on a small set of bands. Keep zero slope if the fitted drift
+amounts to less than one pixel across the observed rows. This limits
+extrapolation from a short band. For the fallback, use the strongest
 comb fit on the density profile. A single slope can correct a tilt but
 misses bends that change direction.
 
