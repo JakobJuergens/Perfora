@@ -9,6 +9,10 @@ pre-1.0, the public API may still change between minor versions.
 
 ### Fixed
 
+- The fallback pitch estimator could double the spacing on a noisy profile
+  when the peaks fell just inside the tolerance on both sides of a line.
+  It now checks whether alternating peaks cancel at the longer period.
+
 - Automatic lane finding could choose half the spacing and skip every
   other lane, or miss short punches between long ones. It now checks the
   spacing across the roll. When two spacings still look plausible, the

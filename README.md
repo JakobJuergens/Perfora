@@ -392,7 +392,9 @@ uv run perfora -i scan.tif -o out.perfora.json --dpi 600 --config cfg.json
 
 A grid with twice as many lines can still put a line through every hole.
 Automatic detection checks which lines have holes, counting short and long
-punches equally when it measures the spacing across the roll.
+punches equally when it measures the spacing across the roll. When the
+windowed estimates disagree by a factor of two, perfora checks how closely
+the peaks line up at each spacing.
 
 If every other lane could be silent, or just one occupied lane distinguishes the
 two grids, check the `ambiguous_pitch` item in the review queue. Its message
