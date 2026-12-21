@@ -57,6 +57,8 @@ perfora/
     stages/
       base.py            # Stage protocol (run + preview + interaction_points)
       preprocess.py      # binarize / denoise / normalize
+      _threshold.py      # global split and automatic choice of method
+      _adaptive.py       # local perforation contrast
       holes.py           # connected-component hole extraction -> Hole list
       lanes.py           # CUSTOM: spacing auto-detection + lane assignment -> LaneModel
       notes.py           # per-lane run merging -> NoteEvent list
@@ -640,6 +642,10 @@ class StagePreview:
     mask: np.ndarray | None = None             # shared boolean perforation mask
     def rasterize(self, image: RollImage) -> "np.ndarray": ...   # convenience: bake overlays (OpenCV)
 ```
+
+The preprocess summary records the requested `mode` and the selected
+`threshold_method` (`global` or `adaptive`). Both the mask and the selection
+are invalidated together. A snapshot replays the choice on the source image.
 
 Previews are **data**, so a web UI, a desktop UI, and the terminal consume the
 same thing; `rasterize()` is an optional convenience (it uses OpenCV, already a
