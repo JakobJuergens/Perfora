@@ -47,8 +47,9 @@ class TextStage:
         if ctx.lane_model is None:
             return
         engine = self._get_engine()
+        options = {"to_lane_frame": ctx.lane_curve.lane_box} if ctx.lane_curve else {}
         texts, reviews = engine.run(
-            ctx.image, ctx.lane_model, ctx.notes, ctx.config
+            ctx.image, ctx.lane_model, ctx.notes, ctx.config, **options
         )
         if ctx.overrides.text_edits or ctx.overrides.resolved_reviews:
             texts, reviews = _apply_text_edits(texts, reviews, ctx)
@@ -144,11 +145,13 @@ def _apply_text_edits(
             continue
         links = region.associated_note_ids
         if i >= len(texts) or region.scope != texts[i].scope:
-            links = (
-                associate(region.bbox_mm, ctx.notes, ctx.config)
-                if region.scope == TextScope.TIMELINE
-                else ()
-            )
+            links = ()
+            if region.scope == TextScope.TIMELINE:
+                # Map the box for association only. Keep the scan box for export.
+                box = region.bbox_mm
+                if ctx.lane_curve is not None:
+                    box = ctx.lane_curve.lane_box(box)
+                links = associate(box, ctx.notes, ctx.config)
 
         items = pending[i]
         if ("text", i) in ctx.overrides.resolved_reviews:

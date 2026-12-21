@@ -47,6 +47,7 @@ perfora/
 
   pipeline/
     context.py           # PipelineContext (intermediate + final results + user overrides)
+    curvature.py         # measured paper edges and scan ↔ lane coordinates
     pipeline.py          # Pipeline orchestrator; default_pipeline()
     session.py           # Session: stepwise run, preview, apply_override, rerun_from, snapshot/restore
     overrides.py         # Overrides + NoteEdit/TextEdit (user corrections; serializable)
@@ -286,6 +287,7 @@ class PipelineContext:
     mask: np.ndarray | None = None          # binarized holes
     holes: list[Hole] = field(default_factory=list)
     lane_model: LaneModel | None = None
+    lane_curve: PaperCurve | None = None  # scan ↔ lane map, recomputed with the grid
     notes: list[NoteEvent] = field(default_factory=list)
     texts: list[TextRegion] = field(default_factory=list)
     review: list[ReviewItem] = field(default_factory=list)
@@ -384,7 +386,8 @@ class TextEngine:
     def __init__(self, detector: TextDetector,
                  recognizers: list[TextRecognizer]): ...
     def run(self, image: RollImage, lane_model: LaneModel,
-            notes: list[NoteEvent], config: Config
+            notes: list[NoteEvent], config: Config, *,
+            to_lane_frame: Callable[[BBox], BBox] | None = None
             ) -> tuple[list[TextRegion], list[ReviewItem]]:
         # detect -> for each box: crop, recognize (route by kind), convert px->mm,
         # classify scope (scope.py), associate if TIMELINE (associate.py),
@@ -576,8 +579,9 @@ class Overrides:
     orientation: str | None = None               # "auto" | "as_is" | "rot90" | ...
     binarization_mode: str | None = None         # force "bright_holes" | "dark_holes" | "adaptive"
     # lanes — skip or seed auto-detection
+    lane_curvature: bool | None = None         # None uses Config, False skips the check
     lane_pitch_mm: float | None = None
-    lane_v0_mm: float | None = None
+    lane_v0_mm: float | None = None            # fixed centre of lane 0 at u = 0, in mm
     n_lanes: int | None = None
     # video
     roi_px: tuple[int, int, int, int] | None = None
@@ -606,6 +610,12 @@ order. Added boxes get indices after the detections, in order of addition.
 The stage leaves gaps for removals until it has applied the whole list. It
 then drops those boxes and rewrites each remaining review's `ref_id` to index
 the final `RollDocument.texts`.
+
+When an edge correction is accepted, `LaneFinding` stores the row-wise map in
+the pipeline context. Note assignment and text comparisons use the map in
+the forward direction. Lane and note previews use the inverse, so they
+line up with the original holes. A snapshot stores the override and
+recomputes the map on replay.
 
 ### 12.3 Previews — render-agnostic
 
@@ -688,7 +698,9 @@ Note edits and `("note", ref_id)` resolutions use the order from note assembly.
 Added notes follow in order of addition. The stage leaves gaps for deletions
 until all edits are applied. It then numbers the surviving notes for the
 document and its review queue. The text stage associates labels with this
-final list.
+final list. Detected and manually supplied boxes use scan coordinates.
+To link timeline text to the corrected grid, the text stage maps the box
+through `lane_curve` when present. The stored box stays in scan coordinates.
 
 A call to `apply_override` copies the supplied `resolved_reviews` set, even
 when the same call also changes a source setting. The set replaces any
