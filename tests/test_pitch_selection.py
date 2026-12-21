@@ -6,11 +6,13 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
 import perfora
 import pytest
 from perfora import ImageSource, Session
 from perfora.config import Config
 from perfora.pipeline import Overrides
+from perfora.pipeline._pitch import centroid_skew
 
 from tests.fixtures.synth import RollSpec, render
 
@@ -51,6 +53,18 @@ def test_subpixel_grid_does_not_pick_up_skew_from_rounding() -> None:
     ]
     s.run_to("lanes")
     assert s.ctx.debug["lane_skew_mm"] == pytest.approx(0.0)
+
+
+def test_skew_requires_measurable_drift_across_the_observed_rows() -> None:
+    # A short validation band can appear to tilt by a fraction of a pixel.
+    # Extrapolating that slope to the next band shifts the entire grid.
+    rows = np.linspace(0, 100, 12)
+    centres = 45 + 19.3 * np.arange(len(rows))
+    assert centroid_skew(rows, centres + 0.006 * rows, 19.3, Config()) == 0.0
+    rows *= 5
+    assert centroid_skew(rows, centres + 0.006 * rows, 19.3, Config()) == pytest.approx(
+        0.006
+    )
 
 
 def test_single_fragment_cannot_force_pitch_narrower_than_punches() -> None:
