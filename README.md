@@ -385,7 +385,7 @@ A grid with twice as many lines can still put a line through every hole.
 Automatic detection checks which lines have holes, counting short and long
 punches equally when it measures the spacing across the roll.
 
-If every other lane could be silent, or just one punch distinguishes the
+If every other lane could be silent, or just one occupied lane distinguishes the
 two grids, check the `ambiguous_pitch` item in the review queue. Its message
 gives both spacings in mm. The `lanes` preview also shows
 `alternative_pitch_mm`. Check another stretch of the same roll for holes
