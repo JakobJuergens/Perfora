@@ -29,7 +29,7 @@ from scipy.ndimage import gaussian_filter1d
 
 from perfora.errors import LaneDetectionError
 from perfora.model.document import LaneModel, ReviewItem, ReviewReason
-from perfora.pipeline._pitch import centroid_pitch, harmonic_alternative
+from perfora.pipeline._pitch import centroid_pitch, centroid_skew, harmonic_alternative
 from perfora.pipeline.curvature import measure_curve
 from perfora.pipeline.preview import Overlay, StagePreview
 from perfora.pipeline.stages.base import InteractionField
@@ -441,6 +441,10 @@ class LaneFinding:
             width = float(np.median(widths))
             typical = widths <= 2 * width
             measured = centroid_pitch(cols[typical], n_cols, cfg)
+            # A single fragment can align perfectly with a subdivision
+            # whose spacing is narrower than the punches themselves.
+            if measured is not None and measured <= width:
+                measured = None
 
         method = "comb-fit"
         if ov.lane_pitch_mm is not None:
@@ -481,7 +485,9 @@ class LaneFinding:
         pitch_mm = ov.lane_pitch_mm
         slope = 0.0
         # A single row cannot establish drift along the roll.
-        if v0_mm is None or np.ptp(rows) > 0:
+        if measured is not None:
+            slope = centroid_skew(rows[typical], cols[typical], measured, cfg)
+        elif v0_mm is None or np.ptp(rows) > 0:
             slope = _refine_skew(rows, cols, weights, n_cols, pitch_guess, cfg)
         adj = cols - slope * rows
         d = _density_from_cols(adj, weights, n_cols, cfg.density_sigma_px)

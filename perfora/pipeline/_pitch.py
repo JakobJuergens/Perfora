@@ -65,19 +65,39 @@ def centroid_pitch(
     return None
 
 
+def centroid_skew(
+    rows: NDArray[np.float64], cols: NDArray[np.float64], pitch: float, cfg: Config
+) -> float:
+    """Find residual drift in columns per row without rounding centroids.
+
+    The magnitude of the mean phasor measures alignment irrespective of
+    the unknown grid offset. Prefer zero drift on ties, as a single band
+    may have very little evidence for a slope.
+    """
+    if np.ptp(rows) == 0:
+        return 0.0
+    slopes = np.linspace(-cfg.lane_skew_max, cfg.lane_skew_max, cfg.lane_skew_steps)
+
+    def score(slope: float) -> float:
+        phases = (cols - slope * rows) / pitch
+        return float(abs(np.exp(2j * np.pi * phases).mean()))
+
+    return float(max([0.0, *slopes], key=score))
+
+
 def harmonic_alternative(
     indices: NDArray[np.float64], pitch: float, width: float, cfg: Config
 ) -> float | None:
     """Return a plausible competing pitch in px from the fitted lane indices.
 
-    A lone punch between otherwise alternating lanes might be a blemish.
+    A lone occupied lane between alternating ones might be a scan defect.
     Conversely, a very narrow punch can leave room for an unused lane
     halfway between the observed ones. Neither case proves the roll standard.
     """
     nearest = np.rint(indices)
     aligned = np.abs(indices - nearest) < 0.2
-    lanes = nearest[aligned].astype(int)
-    if np.unique(lanes).size < 4 or aligned.mean() < 0.9:
+    lanes = np.unique(nearest[aligned].astype(int))
+    if lanes.size < 4 or aligned.mean() < 0.9:
         return None
     odd = int(np.count_nonzero(lanes % 2))
     if (

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import perfora
@@ -36,6 +37,49 @@ def test_half_pitch_cannot_win_by_inserting_empty_lanes() -> None:
     assert doc.lane_model.n_lanes == 19
     assert [note.lane for note in doc.notes] == list(range(19))
     assert not any(r.ref_kind == "lane_model" for r in doc.review_queue)
+
+
+def test_subpixel_grid_does_not_pick_up_skew_from_rounding() -> None:
+    spec = RollSpec(n_lanes=15, dpi=254)
+    s = Session(ImageSource(render(spec)[0], dpi=spec.dpi))
+    s.run_to("holes")
+    # Simulate the subpixel positions after paper-edge correction. The
+    # centroids are on a perfect grid, but its period is not integral.
+    s.ctx.holes = [
+        replace(h, centroid_px=(60 + (j % 4) * 75, 60 + j * 30.33))
+        for j, h in enumerate(s.ctx.holes)
+    ]
+    s.run_to("lanes")
+    assert s.ctx.debug["lane_skew_mm"] == pytest.approx(0.0)
+
+
+def test_single_fragment_cannot_force_pitch_narrower_than_punches() -> None:
+    spec = RollSpec(n_lanes=15, dpi=254)
+    s = Session(ImageSource(render(spec)[0], dpi=spec.dpi))
+    s.run_to("holes")
+    fragment = replace(
+        s.ctx.holes[0], centroid_px=(795.0, 105.0), bbox_px=(785, 97, 805, 114)
+    )
+    s.ctx.holes.append(fragment)
+    doc = s.run_all()
+    assert doc.lane_model.pitch_mm == pytest.approx(3.0, abs=0.01)
+    assert doc.lane_model.n_lanes == 15
+    assert any(r.reason.value == "ambiguous_lane" for r in doc.review_queue)
+
+
+def test_repeated_punches_on_one_intermediate_lane_still_prompt_review() -> None:
+    s = Session(_alternating(3))
+    s.run_to("holes")
+    short = max(s.ctx.holes, key=lambda h: h.centroid_px[0])
+    top, left, bottom, right = short.bbox_px
+    repeat = replace(
+        short,
+        centroid_px=(short.centroid_px[0] + 100, short.centroid_px[1]),
+        bbox_px=(top + 100, left, bottom + 100, right),
+    )
+    s.ctx.holes.append(repeat)
+    s.run_to("lanes")
+    assert s.preview("lanes").summary["alternative_pitch_mm"] == pytest.approx(6.0)
 
 
 def test_short_intervening_notes_rule_out_double_pitch() -> None:

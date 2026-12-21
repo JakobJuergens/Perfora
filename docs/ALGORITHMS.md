@@ -186,7 +186,8 @@ circular mean and require at least 90% of centres within 0.2 pitches of a
 line, spanning at least four occupied lines. Regress the original centroid
 columns on the nearest indices and multiply the slope by the greatest common
 divisor of the occupied index gaps. For example, gaps of 2, 4 and 2 give
-twice the fitted pitch. Reject an out-of-range result.
+twice the fitted pitch. Defer to the windowed estimate if the result is
+outside the search bounds or no wider than a typical punch.
 
 If that check fails, or a count is supplied, use the windowed estimate
 (§4.4). Each window cross-checks autocorrelation and FFT on the length-weighted
@@ -218,7 +219,7 @@ phase errors (§4.4), clipped to [0, 1]. The windowed fallback retains its
 consistency score. For an automatic grid with the same alignment and
 occupancy requirements as above, check two possibilities in order.
 
-- If at most one aligned punch is on the less common parity of lane index,
+- If at most one distinct occupied lane has the less common index parity,
   twice the spacing could fit the rest.
 - If the spacing is at least three median punch widths, a punch could fit
   midway between neighbouring lanes with half a width of clearance on each
@@ -256,9 +257,13 @@ per-lane jitter. `n_lanes` = number of comb teeth spanning the play area.
 ### 4.4 Residual skew and paper curvature
 
 The windowed estimate is the median of estimates in overlapping bands
-along `u`. For either estimator, search small linear slopes for the strongest comb fit
-after subtracting the drift from the hole columns. A single slope can
-correct a tilt but misses bends that change direction.
+along `u`. Search small linear slopes by subtracting the drift from the hole
+columns. For a whole-roll estimate, maximise the magnitude of the mean
+complex phase at the measured frequency. This keeps subpixel positions
+intact. Rounding the columns before scoring can introduce a spurious tilt,
+especially on a small set of bands. For the fallback, use the strongest
+comb fit on the density profile. A single slope can correct a tilt but
+misses bends that change direction.
 
 When `lane_curvature` is enabled and the source supplies a roll mask, try a
 second fit. Measure the first and last paper columns on each nonempty row.
