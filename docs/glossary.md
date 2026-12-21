@@ -33,6 +33,11 @@ lane pitch
   measurement everything else depends on. Roll standards use different pitches,
   so perfora measures it instead of assuming one.
 
+ambiguous pitch
+  Two lane spacings fit the same holes about equally well. For instance, holes
+  6 mm apart could be on adjacent lanes or on every other lane of a 3 mm grid.
+  An `ambiguous_pitch` review covers the whole {term}`lane model`.
+
 lane model
   The measured description of the lane grid: the pitch, the position of lane 0
   (`v0_mm`), how many lanes there are, how the grid was found (`method`), and a
@@ -86,7 +91,7 @@ confidence
 review queue
   The list of results perfora was unsure about, each with a reason
   (`ambiguous_lane`, `short_or_noisy_note`, `low_ocr_confidence`, …) and a
-  pointer to the note or text it concerns. A text box can have separate
+  pointer to the note, text or lane model it concerns. A text box can have separate
   questions about its wording and its scope. Accepting a note clears its
   flags and leaves its confidence score unchanged. An empty queue means
   there are no outstanding questions.

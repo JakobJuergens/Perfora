@@ -9,6 +9,13 @@ pre-1.0, the public API may still change between minor versions.
 
 ### Fixed
 
+- Automatic lane finding could choose half the spacing and skip every
+  other lane, or miss short punches between long ones. It now checks the
+  spacing across the roll. When two spacings still look plausible, the
+  `lanes` preview shows the alternative and a single `ambiguous_pitch`
+  review points to the grid. Older readers that only recognise the
+  previous review reasons can't read files containing this new reason.
+
 - `perfora process` checks document and preview paths before starting a
   batch. Two scans with the same base name could previously overwrite each
   other's results. Conflicts now return exit code 2, even with `--force`.
