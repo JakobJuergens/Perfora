@@ -193,6 +193,12 @@ If that check fails, or a count is supplied, use the windowed estimate
 (§4.4). Each window cross-checks autocorrelation and FFT on the length-weighted
 profile. If no window works, try that profile over the whole roll.
 
+When the two periods differ by a factor of two within `pitch_agree_tol`,
+compare the magnitude of the mean complex phase of the same peaks at
+each period. At twice the spacing, alternating peaks cancel. Counting
+peaks within a quarter of a period can miss this when the estimated
+phase falls midway between the two groups.
+
 ```
 function estimate_pitch(d, config):
     # (a) Autocorrelation: first strong peak at non-zero lag = pitch.
