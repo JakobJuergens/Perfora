@@ -71,9 +71,9 @@ class Config:
     n_lanes: int = 0
     #: Gaussian smoothing (px) of the cross-axis hole-density profile.
     density_sigma_px: float = 1.5
-    #: Smallest lane pitch (px) the autocorrelation search will consider.
+    #: Smallest lane pitch (px) for the centroid and autocorrelation searches.
     min_pitch_px: int = 3
-    #: Largest lane pitch (px) the autocorrelation search will consider.
+    #: Largest lane pitch (px) for the centroid and autocorrelation searches.
     max_pitch_px: int = 200
     #: FFT bins below this are zeroed when estimating the pitch frequency.
     min_freq_bin: int = 2

@@ -52,6 +52,7 @@ perfora/
     session.py           # Session: stepwise run, preview, apply_override, rerun_from, snapshot/restore
     overrides.py         # Overrides + NoteEdit/TextEdit (user corrections; serializable)
     preview.py           # StagePreview, Overlay, rasterize()
+    _pitch.py            # whole-roll pitch and competing harmonics
     progress.py          # ProgressReporter protocol + cooperative cancellation
     stages/
       base.py            # Stage protocol (run + preview + interaction_points)
@@ -216,6 +217,7 @@ class TextRegion:
 class ReviewReason(enum.Enum):
     LOW_OCR_CONFIDENCE = "low_ocr_confidence"
     DETECTED_NOT_RECOGNIZED = "detected_not_recognized"   # box found, no backend read it
+    AMBIGUOUS_PITCH = "ambiguous_pitch"                   # alternative grid spacing
     AMBIGUOUS_LANE = "ambiguous_lane"                     # hole between two lane centres
     SHORT_OR_NOISY_NOTE = "short_or_noisy_note"
     UNCERTAIN_SCOPE = "uncertain_scope"
@@ -223,16 +225,17 @@ class ReviewReason(enum.Enum):
 @dataclass(frozen=True, slots=True)
 class ReviewItem:
     reason: ReviewReason
-    ref_kind: str                    # "text" | "note"
-    ref_id: int                      # index into the corresponding list
+    ref_kind: str                    # "text" | "note" | "lane_model"
+    ref_id: int                      # list index, or 0 for the lane model
     confidence: float
     message: str
     suggestions: tuple[str, ...] = ()   # e.g. alternative OCR readings
 ```
 
 The review queue is the **explicit hook for a future interactive UI**. The UI
-walks `review_queue`, shows the referenced region (it has the bbox), lets a human
-fix it, and writes back into the model. The core never blocks on review.
+walks `review_queue` and shows the referenced region or the lane grid.
+The lanes preview includes `alternative_pitch_mm` when two spacings are
+plausible. Only the selected fit can add a review. The core never blocks on review.
 
 ### 3.6 Provenance and the document root
 
@@ -672,6 +675,9 @@ end*. `apply_override` / `invalidate_from` reset the cursor and clear downstream
 results (including the review items those stages produced); `rerun_from` then
 recomputes only what changed. Fixing a lane pitch re-runs lanes → notes → text,
 never the whole image decode — interactive editing stays cheap.
+
+Changing `("lane_model", 0)` in `resolved_reviews` reruns the lane stage and
+its downstream stages. Accepting the grid leaves its confidence unchanged.
 
 ---
 

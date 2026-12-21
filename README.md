@@ -137,7 +137,7 @@ uv run perfora -i ./my-first-roll/sample_roll.png -o ./my-first-roll/out.perfora
 It walks through its five stages and ends with something like:
 
 ```
-[perfora] lanes: done — pitch_mm=2.9974, n_lanes=25, confidence=0.997, method=comb-fit, curvature_corrected=False
+[perfora] lanes: done — pitch_mm=2.9999, n_lanes=25, confidence=0.998, method=comb-fit, curvature_corrected=False
 [perfora] notes: done — n_notes=34, lanes_used=25, lanes_unused=0
 ```
 
@@ -379,6 +379,19 @@ echo '{"hole_split_watershed": true, "hole_split_min_distance_px": 5}' > cfg.jso
 uv run perfora -i scan.tif -o out.perfora.json --dpi 600 --config cfg.json
 ```
 
+### When two lane spacings fit
+
+A grid with twice as many lines can still put a line through every hole.
+Automatic detection checks which lines have holes, counting short and long
+punches equally when it measures the spacing across the roll.
+
+If every other lane could be silent, or just one punch distinguishes the
+two grids, check the `ambiguous_pitch` item in the review queue. Its message
+gives both spacings in mm. The `lanes` preview also shows
+`alternative_pitch_mm`. Check another stretch of the same roll for holes
+between the occupied lanes. Supply a known count with `--lanes` or set
+`lane_pitch_mm` in a session if you know the spacing.
+
 ### Known lane count
 
 By default perfora measures how many lanes a roll has; it never assumes a
@@ -473,8 +486,8 @@ A `.perfora.json` file is plain JSON. Everything lives under a `document` key:
 - `texts` — the recognised `text`, its `scope`, `bbox_mm`, `confidence`, and
   `associated_note_ids` for timeline text.
 - `review_queue` — everything uncertain, with a `reason` (`low_ocr_confidence`,
-  `ambiguous_lane`, `short_or_noisy_note`, …) and a pointer to the note or text
-  it concerns. Nothing is dropped silently, so these are results you can act on.
+  `ambiguous_lane`, `ambiguous_pitch`, …) and a pointer to the note, text or
+  lane model it concerns.
 - `lane_model` — the measured `pitch_mm`, `v0_mm`, `n_lanes` and a `confidence`.
 - `calibration` / `provenance` — how pixels map to mm, and how the file was made,
   including every configuration value in force during the run.
@@ -569,6 +582,10 @@ Thresholds live in a single `perfora.config.Config`; pass one to
 `process(..., config=...)` or use `--config file.json` on the command line (see
 [Configuration](#configuration---config)). The full API is documented at
 [perfora.readthedocs.io](https://perfora.readthedocs.io/en/latest/api.html).
+
+To accept the measured spacing, call
+`s.apply_override(resolved_reviews={("lane_model", 0)})` and then `s.run_all()`.
+The grid and its confidence stay the same.
 
 ---
 

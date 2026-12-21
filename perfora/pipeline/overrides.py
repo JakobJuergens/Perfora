@@ -82,6 +82,9 @@ class Overrides:
 
     Set ``lane_curvature=False`` to compare against the original grid.
     ``True`` enables the paper-edge check and ``None`` uses the config.
+
+    Add ``("lane_model", 0)`` to ``resolved_reviews`` to accept the measured
+    pitch without changing the grid or its confidence.
     """
 
     # geometry / source

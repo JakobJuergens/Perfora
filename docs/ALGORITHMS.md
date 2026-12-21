@@ -172,7 +172,25 @@ function v_density(holes, n_cols, config):
 
 ### 4.2 Estimate the pitch (period of the comb)
 
-Recover the fundamental spacing with two independent methods and cross-check.
+With no supplied pitch or count, first give each hole one vote at its
+centroid column, split linearly between neighbouring pixels. Skip components
+wider than twice the median width in this vote and in the ambiguity check.
+A video seam can span the roll and mimic a single punch on an intervening
+lane. All components still reach note assembly.
+
+Zero-pad the profile to at least eight times its length and search the FFT
+within the configured frequency and spacing bounds. This samples peaks
+between bins, where a harmonic may otherwise beat the fundamental. Require
+a peak magnitude of at least 80% of the votes. Estimate the phase from the
+circular mean and require at least 90% of centres within 0.2 pitches of a
+line, spanning at least four occupied lines. Regress the original centroid
+columns on the nearest indices and multiply the slope by the greatest common
+divisor of the occupied index gaps. For example, gaps of 2, 4 and 2 give
+twice the fitted pitch. Reject an out-of-range result.
+
+If that check fails, or a count is supplied, use the windowed estimate
+(§4.4). Each window cross-checks autocorrelation and FFT on the length-weighted
+profile. If no window works, try that profile over the whole roll.
 
 ```
 function estimate_pitch(d, config):
@@ -194,6 +212,21 @@ function estimate_pitch(d, config):
         pitch, conf = refine_by_comb_fit(d, [lag_ac, lag_fft])   # §4.3
     return pitch, conf
 ```
+
+After refinement, score a whole-roll estimate by the mean cosine of the
+phase errors (§4.4), clipped to [0, 1]. The windowed fallback retains its
+consistency score. For an automatic grid with the same alignment and
+occupancy requirements as above, check two possibilities in order.
+
+- If at most one aligned punch is on the less common parity of lane index,
+  twice the spacing could fit the rest.
+- If the spacing is at least three median punch widths, a punch could fit
+  midway between neighbouring lanes with half a width of clearance on each
+  side. Half the spacing is a possibility even when those lanes are silent.
+
+These are review heuristics. An in-range alternative caps grid confidence
+at 0.5. Only the selected fit emits a review, including when testing curvature.
+A supplied pitch or lane count bypasses the ambiguity check.
 
 ### 4.3 Phase / offset and a refined comb fit
 
@@ -222,8 +255,8 @@ per-lane jitter. `n_lanes` = number of comb teeth spanning the play area.
 
 ### 4.4 Residual skew and paper curvature
 
-The lane finder estimates pitch in overlapping bands along `u` and takes
-the median. It searches small linear slopes for the strongest comb fit
+The windowed estimate is the median of estimates in overlapping bands
+along `u`. For either estimator, search small linear slopes for the strongest comb fit
 after subtracting the drift from the hole columns. A single slope can
 correct a tilt but misses bends that change direction.
 
@@ -444,11 +477,12 @@ A single place builds `ReviewItem`s so thresholds stay consistent:
 - **Text:** `confidence < config.ocr_conf_min` → `LOW_OCR_CONFIDENCE`; a box with
   no recognizer output → `DETECTED_NOT_RECOGNIZED`; handwriting almost always
   lands here more than print — that is expected and is the point of the queue.
+- **Grid** — one `AMBIGUOUS_PITCH` item for `("lane_model", 0)` if an
+  alternative spacing survives §4.2 and the grid hasn't been accepted.
 - **Lanes:** absolute residual above `lane_tol_frac * pitch_mm` → `AMBIGUOUS_LANE`.
 - **Notes:** below min length or low endpoint sharpness → `SHORT_OR_NOISY_NOTE`.
 - **Scope:** box within `config.scope_edge_mm` of a band boundary →
   `UNCERTAIN_SCOPE`.
 
-De-duplicate by `(reason, ref_kind, ref_id)`. Items carry the bbox-bearing
-reference so a future UI can render and fix them directly. The pipeline never
-blocks; review is always *data*.
+De-duplicate by `(reason, ref_kind, ref_id)`. An item references a note,
+a text region or the whole lane grid. Review never blocks the pipeline.
