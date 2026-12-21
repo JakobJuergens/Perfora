@@ -98,9 +98,30 @@ The boolean `mask` is true at perforations. When the source supplies a roll
 outline, only pixels inside it contribute to the threshold. Otherwise the
 whole image is treated as paper.
 
-`auto` uses a single Otsu threshold on the grey levels and treats the less
-common side as holes. `bright_holes` and `dark_holes` select a side explicitly.
-All three use the same global threshold.
+Otsu returns the last dark histogram bin. Use the *upper edge* of that
+bin as the first bright value. For an 8-bit scan each level has its own
+bin. For floats, use the same 256 equal-width bins to compute and apply
+the threshold. An empty or uniform sheet has no holes. `bright_holes`
+and `dark_holes` explicitly select one side of this split.
+
+In `auto`, start with the less common side as holes. Keep a global
+threshold when the following checks pass.
+
+- The difference in class means exceeds three times the sum of their
+  standard deviations. Otherwise shading may have split the paper itself.
+- The proposed holes reach either margin on at most half the paper rows,
+  and both margins on at most half the rows containing candidates.
+  A dense chord can reverse the minority rule. A shadow can cover a margin.
+
+Before the margin check, look for a second group of fainter punches on
+the paper side of the cut. Move the cut to the largest gap between
+occupied levels on that side only if it spans at least ten grey levels
+(scaled for normalised floats) and a majority remains paper. The gap must
+also be wider than each of the two groups it separates. This helps reject
+intermediate shades left by interpolation when aligning video frames.
+
+If either check fails, run the local method below. The preprocess summary
+reports the method used as `threshold_method`.
 
 Use `adaptive` for uneven lighting. A long punch can fill a neighbourhood
 along u. Across v, the paper to either side still gives a local reference.
@@ -144,6 +165,14 @@ function extract_holes(mask, calibration, config):
     return holes
 ```
 
+With `hole_split_watershed` enabled, pad the mask with background before
+computing the Euclidean distance transform. Select peaks at least
+`hole_split_min_distance_px` apart inside each connected component. Keep
+a single marker label per connected regional maximum. A flat ridge along a
+slot is one maximum. A flat bridge that reaches higher values at its ends
+isn't a maximum. Flood the negative distances inside the mask, remove
+the padding and apply the same area and solidity checks to each region.
+
 Hole centroids feed the lane-finder; hole bounding boxes (in `u`) feed note
 assembly. Keep everything in pixels here; convert to mm only when leaving the
 geometry stages.
@@ -172,7 +201,32 @@ function v_density(holes, n_cols, config):
 
 ### 4.2 Estimate the pitch (period of the comb)
 
-Recover the fundamental spacing with two independent methods and cross-check.
+With no supplied pitch or count, first give each hole one vote at its
+centroid column, split linearly between neighbouring pixels. Skip components
+wider than twice the median width in this vote and in the ambiguity check.
+A video seam can span the roll and mimic a single punch on an intervening
+lane. All components still reach note assembly.
+
+Zero-pad the profile to at least eight times its length and search the FFT
+within the configured frequency and spacing bounds. This samples peaks
+between bins, where a harmonic may otherwise beat the fundamental. Require
+a peak magnitude of at least 80% of the votes. Estimate the phase from the
+circular mean and require at least 90% of centres within 0.2 pitches of a
+line, spanning at least four occupied lines. Regress the original centroid
+columns on the nearest indices and multiply the slope by the greatest common
+divisor of the occupied index gaps. For example, gaps of 2, 4 and 2 give
+twice the fitted pitch. Defer to the windowed estimate if the result is
+outside the search bounds or no wider than a typical punch.
+
+If that check fails, or a count is supplied, use the windowed estimate
+(§4.4). Each window cross-checks autocorrelation and FFT on the length-weighted
+profile. If no window works, try that profile over the whole roll.
+
+When the two periods differ by a factor of two within `pitch_agree_tol`,
+compare the magnitude of the mean complex phase of the same peaks at
+each period. At twice the spacing, alternating peaks cancel. Counting
+peaks within a quarter of a period can miss this when the estimated
+phase falls midway between the two groups.
 
 ```
 function estimate_pitch(d, config):
@@ -194,6 +248,21 @@ function estimate_pitch(d, config):
         pitch, conf = refine_by_comb_fit(d, [lag_ac, lag_fft])   # §4.3
     return pitch, conf
 ```
+
+After refinement, score a whole-roll estimate by the mean cosine of the
+phase errors (§4.4), clipped to [0, 1]. The windowed fallback retains its
+consistency score. For an automatic grid with the same alignment and
+occupancy requirements as above, check two possibilities in order.
+
+- If at most one distinct occupied lane has the less common index parity,
+  twice the spacing could fit the rest.
+- If the spacing is at least three median punch widths, a punch could fit
+  midway between neighbouring lanes with half a width of clearance on each
+  side. Half the spacing is a possibility even when those lanes are silent.
+
+These are review heuristics. An in-range alternative caps grid confidence
+at 0.5. Only the selected fit emits a review, including when testing curvature.
+A supplied pitch or lane count bypasses the ambiguity check.
 
 ### 4.3 Phase / offset and a refined comb fit
 
@@ -222,10 +291,16 @@ per-lane jitter. `n_lanes` = number of comb teeth spanning the play area.
 
 ### 4.4 Residual skew and paper curvature
 
-The lane finder estimates pitch in overlapping bands along `u` and takes
-the median. It searches small linear slopes for the strongest comb fit
-after subtracting the drift from the hole columns. A single slope can
-correct a tilt but misses bends that change direction.
+The windowed estimate is the median of estimates in overlapping bands
+along `u`. Search small linear slopes by subtracting the drift from the hole
+columns. For a whole-roll estimate, maximise the magnitude of the mean
+complex phase at the measured frequency. This keeps subpixel positions
+intact. Rounding the columns before scoring can introduce a spurious tilt,
+especially on a small set of bands. Keep zero slope if the fitted drift
+amounts to less than one pixel across the observed rows. This limits
+extrapolation from a short band. For the fallback, use the strongest
+comb fit on the density profile. A single slope can correct a tilt but
+misses bends that change direction.
 
 When `lane_curvature` is enabled and the source supplies a roll mask, try a
 second fit. Measure the first and last paper columns on each nonempty row.
@@ -450,6 +525,8 @@ The stages use these thresholds when building `ReviewItem`s.
 - **Text:** `confidence < config.ocr_conf_min` → `LOW_OCR_CONFIDENCE`; a box with
   no recognizer output → `DETECTED_NOT_RECOGNIZED`; handwriting almost always
   lands here more than print — that is expected and is the point of the queue.
+- **Grid** — one `AMBIGUOUS_PITCH` item for `("lane_model", 0)` if an
+  alternative spacing survives §4.2 and the grid hasn't been accepted.
 - **Lanes:** any absolute residual above `config.lane_tol_frac * pitch_mm`
   → `AMBIGUOUS_LANE`.
 - **Notes:** length below `config.min_note_len_mm` or confidence below
@@ -463,6 +540,5 @@ to confirm the existing value, clears `UNCERTAIN_SCOPE`. Changing the kind leave
 both checks open if they were flagged. An explicit text resolution clears all
 flags for that region.
 
-De-duplicate by `(reason, ref_kind, ref_id)`. Items carry the bbox-bearing
-reference so a future UI can render and fix them directly. The pipeline never
-blocks; review is always *data*.
+De-duplicate by `(reason, ref_kind, ref_id)`. An item references a note,
+a text region or the whole lane grid. Review never blocks the pipeline.

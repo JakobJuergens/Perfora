@@ -43,6 +43,8 @@ class PipelineContext:
     review: list[ReviewItem] = field(default_factory=list)
     debug: dict[str, object] = field(default_factory=dict)
     lane_curve: PaperCurve | None = None
+    alternative_pitch_mm: float | None = None
+    threshold_method: str | None = None
 
     def to_document(self) -> RollDocument:
         """Assemble the final :class:`RollDocument` from the current state.

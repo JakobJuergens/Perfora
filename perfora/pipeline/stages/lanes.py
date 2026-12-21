@@ -4,20 +4,18 @@ The lane pitch and offset are *measured* from the hole positions:
 
 1. Project hole presence onto the cross axis ``v`` to get a density profile
    whose peaks are lane centres (§4.1).
-2. Recover the pitch with autocorrelation + FFT, cross-checked, then refine
-   ``(pitch, v0)`` to sub-pixel precision with a comb fit (§4.2-4.3,
-   :mod:`perfora.utils.signal`).
-3. Repeat in overlapping windows along ``u`` and take a robust consensus, so a
-   roll that drifts along its length does not blur the estimate (§4.4); the
-   spread across windows becomes the model confidence.
+2. Look for a strong period in the punch centres, giving each one a vote
+   regardless of its length. Fall back to overlapping windows along ``u``
+   with autocorrelation and FFT if the roll drifts or support is weak.
+3. Refine ``(pitch, v0)`` with a comb fit (§4.2-4.4) and check whether
+   half or twice the fitted spacing is also plausible.
 4. For a curved roll, compare the same fit in paper-relative coordinates
    with the original fit on alternating bands along ``u``.
 
 Lane *assignment* (which lane each hole belongs to) is derived directly from the
 resulting :class:`~perfora.model.document.LaneModel`. Holes that fall between two
 lane centres surface as note-level ``AMBIGUOUS_LANE`` reviews during note
-assembly (review items must reference document notes/texts, and holes are not in
-the document).
+assembly. A competing pitch produces one ``AMBIGUOUS_PITCH`` review for the grid.
 """
 
 from __future__ import annotations
@@ -30,7 +28,8 @@ from numpy.typing import NDArray
 from scipy.ndimage import gaussian_filter1d
 
 from perfora.errors import LaneDetectionError
-from perfora.model.document import LaneModel
+from perfora.model.document import LaneModel, ReviewItem, ReviewReason
+from perfora.pipeline._pitch import centroid_pitch, centroid_skew, harmonic_alternative
 from perfora.pipeline.curvature import measure_curve
 from perfora.pipeline.preview import Overlay, StagePreview
 from perfora.pipeline.stages.base import InteractionField
@@ -291,15 +290,21 @@ class LaneFinding:
         "lane_v0_mm",
         "n_lanes",
         "lane_curvature",
+        "resolved_reviews",
     )
-    produces: ClassVar[tuple[str, ...]] = ("lane_model", "lane_curve")
+    produces: ClassVar[tuple[str, ...]] = (
+        "lane_model", "lane_curve", "alternative_pitch_mm"
+    )
 
     def run(self, ctx: PipelineContext) -> None:
         """Compute the lane grid and any validated paper-edge correction.
 
         The model is in mm in the straightened frame. ``ctx.lane_curve``
         maps between that frame and the original scan. The holes, image
-        and calibration stay in their original coordinates.
+        and calibration stay in their original coordinates. If a second
+        spacing is plausible, the preview reports ``alternative_pitch_mm``
+        and the review queue points to ``("lane_model", 0)``. Supplying
+        a pitch or count disables this check.
 
         Raises
         ------
@@ -307,6 +312,31 @@ class LaneFinding:
             When there are no holes, or no periodicity can be measured and no
             ``lane_pitch_mm`` override is supplied.
         """
+        ctx.review = [item for item in ctx.review if item.ref_kind != "lane_model"]
+        self._select_grid(ctx)
+        alternative = ctx.alternative_pitch_mm
+        model = ctx.lane_model
+        if (
+            alternative is not None
+            and model is not None
+            and ("lane_model", 0) not in ctx.overrides.resolved_reviews
+        ):
+            ctx.review.append(
+                ReviewItem(
+                    reason=ReviewReason.AMBIGUOUS_PITCH,
+                    ref_kind="lane_model",
+                    ref_id=0,
+                    confidence=model.confidence,
+                    message=(
+                        f"Check the lane spacing. Both {model.pitch_mm:.4g} mm "
+                        f"and {alternative:.4g} mm are plausible."
+                    ),
+                    suggestions=("Confirm the pitch or supply the lane count.",),
+                )
+            )
+
+    def _select_grid(self, ctx: PipelineContext) -> None:
+        """Only the final grid can add a review, never a curvature trial."""
         ctx.lane_curve = None
         mask = ctx.image.roll_mask
         if mask is not None and _curvature_enabled(ctx):
@@ -318,6 +348,7 @@ class LaneFinding:
                 fit = self._validated_fit(ctx, straight)
                 if fit is not None:
                     ctx.lane_model = fit.lane_model
+                    ctx.alternative_pitch_mm = fit.alternative_pitch_mm
                     ctx.debug.update(fit.debug)
                     skew = cast(float, fit.debug["lane_skew_mm"])
                     ctx.lane_curve = curve.with_skew(skew)
@@ -400,25 +431,39 @@ class LaneFinding:
         )
         d0 = _density_from_cols(cols, weights, n_cols, cfg.density_sigma_px)
 
-        # --- coarse pitch (px): override, else windowed consensus ------------
+        # A stitched video can contain a seam as wide as the whole roll.
+        # Keep such components for review, but don't let a single seam
+        # supply the only vote for an intervening lane.
+        automatic = known_n is None and ov.lane_pitch_mm is None
+        measured = None
+        if automatic:
+            widths = np.array([h.bbox_px[3] - h.bbox_px[1] for h in ctx.holes])
+            width = float(np.median(widths))
+            typical = widths <= 2 * width
+            measured = centroid_pitch(cols[typical], n_cols, cfg)
+            # A single fragment can align perfectly with a subdivision
+            # whose spacing is narrower than the punches themselves.
+            if measured is not None and measured <= width:
+                measured = None
+
         method = "comb-fit"
         if ov.lane_pitch_mm is not None:
             pitch_guess = ov.lane_pitch_mm / mm_v
             confidence = 1.0
             method = "override"
+        elif measured is not None:
+            pitch_guess = measured
+            confidence = 1.0  # scored on the final grid below
         else:
-            pitch_guess, conf_w = _windowed_pitch(ctx.holes, n_rows, n_cols, cfg)
+            pitch_guess, confidence = _windowed_pitch(ctx.holes, n_rows, n_cols, cfg)
             if not np.isfinite(pitch_guess):
-                pitch_guess, conf_g, method = estimate_pitch(
+                pitch_guess, confidence, method = estimate_pitch(
                     d0,
                     min_pitch_px=cfg.min_pitch_px,
                     max_pitch_px=cfg.max_pitch_px,
                     min_freq_bin=cfg.min_freq_bin,
                     agree_tol=cfg.pitch_agree_tol,
                 )
-                confidence = conf_g
-            else:
-                confidence = conf_w
             if not np.isfinite(pitch_guess):
                 raise LaneDetectionError(
                     "could not detect lane periodicity; supply lane_pitch_mm"
@@ -440,7 +485,9 @@ class LaneFinding:
         pitch_mm = ov.lane_pitch_mm
         slope = 0.0
         # A single row cannot establish drift along the roll.
-        if v0_mm is None or np.ptp(rows) > 0:
+        if measured is not None:
+            slope = centroid_skew(rows[typical], cols[typical], measured, cfg)
+        elif v0_mm is None or np.ptp(rows) > 0:
             slope = _refine_skew(rows, cols, weights, n_cols, pitch_guess, cfg)
         adj = cols - slope * rows
         d = _density_from_cols(adj, weights, n_cols, cfg.density_sigma_px)
@@ -491,6 +538,19 @@ class LaneFinding:
             if method != "override":
                 method = "fixed-count"
 
+        alternative = None
+        if automatic:
+            indices = (adj * mm_v - v0_mm) / pitch_mm
+            if measured is not None:
+                alignment = np.cos(2 * np.pi * indices).mean()
+                confidence = float(np.clip(alignment, 0.0, 1.0))
+            alternative = harmonic_alternative(
+                indices[typical], pitch_mm / mm_v, width, cfg
+            )
+            if alternative is not None:
+                alternative *= mm_v
+                confidence = min(confidence, 0.5)
+        ctx.alternative_pitch_mm = alternative
         ctx.debug["v_density"] = d
         ctx.debug["lane_skew_mm"] = slope * (mm_v / mm_u)
         ctx.lane_model = LaneModel(
@@ -543,17 +603,20 @@ class LaneFinding:
                 )
             )
             legend.append(("hole-density profile", profile_color))
+        summary: dict[str, float | int | str] = {
+            "pitch_mm": round(lm.pitch_mm, 4),
+            "n_lanes": lm.n_lanes,
+            "confidence": round(lm.confidence, 3),
+            "method": lm.method,
+            "curvature_corrected": curve is not None,
+        }
+        if ctx.alternative_pitch_mm is not None:
+            summary["alternative_pitch_mm"] = ctx.alternative_pitch_mm
         return StagePreview(
             base="gray",
             overlays=tuple(overlays),
             legend=tuple(legend),
-            summary={
-                "pitch_mm": round(lm.pitch_mm, 4),
-                "n_lanes": lm.n_lanes,
-                "confidence": round(lm.confidence, 3),
-                "method": lm.method,
-                "curvature_corrected": curve is not None,
-            },
+            summary=summary,
         )
 
     def interaction_points(self, ctx: PipelineContext) -> list[InteractionField]:

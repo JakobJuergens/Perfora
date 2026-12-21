@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 # ctx fields reset to a non-empty default (lists); everything else resets to None.
 _LIST_FIELDS = frozenset({"holes", "notes", "texts"})
-_REVIEW_FIELDS = {"note": "notes", "text": "texts"}
+_REVIEW_FIELDS = {"note": "notes", "text": "texts", "lane_model": "lane_model"}
 
 
 @dataclass(slots=True)
@@ -184,7 +184,7 @@ class Session:
         If decoding fails, the previous session state remains available.
 
         Other changes invalidate the first stage that consumes them and all
-        later stages. For ``resolved_reviews``, only the affected lists and
+        later stages. For ``resolved_reviews``, only the affected outputs and
         downstream stages need to run again. Unused keys are simply recorded.
         """
         valid = {f.name for f in dataclasses.fields(Overrides)}

@@ -137,7 +137,7 @@ uv run perfora -i ./my-first-roll/sample_roll.png -o ./my-first-roll/out.perfora
 It walks through its five stages and ends with something like:
 
 ```
-[perfora] lanes: done — pitch_mm=2.9974, n_lanes=25, confidence=0.997, method=comb-fit, curvature_corrected=False
+[perfora] lanes: done — pitch_mm=2.9999, n_lanes=25, confidence=0.998, method=comb-fit, curvature_corrected=False
 [perfora] notes: done — n_notes=34, lanes_used=25, lanes_unused=0
 ```
 
@@ -307,9 +307,13 @@ Other things that help:
   shading into the dimmer side of the sheet. If you use `--physical-width-mm`,
   check that the input preview includes both edges and no scanner rim. A
   cropped edge or extra strip of background changes the scale.
-- A perforation is detected as "a spot that looks like the background, inside the
-  roll". That works whether the holes show a bright scanner bed or a dark backing
-  through them, and the background itself can never be mistaken for a hole.
+- Holes can show a bright scanner bed or a dark backing. The default
+  `auto` mode uses a global threshold when paper and holes are clearly
+  separated. It can pick up a second group of fainter punches if there's
+  a clear gap between their brightness and the paper's. It also checks
+  the margins, since a dense chord can cover more than half the paper.
+  If the global split looks unreliable, it compares punches with the
+  paper beside them.
 - Very large scans are downscaled before processing (longest side capped at
   32000 px). The calibration is adjusted with them, so your millimetres stay
   correct.
@@ -343,7 +347,7 @@ you're most likely to touch:
 | Option | Default | What it does |
 |--------|---------|--------------|
 | `bridge_gap_mm` | `0.5` | Max gap **along the roll** (mm) between two perforations in a lane that still merges into one note. Lower it (or set `0.0`) if distinct notes get merged; raise it (e.g. `1.5`) for chain-perforated rolls whose notes are dotted columns of holes. |
-| `binarization_mode` | `"auto"` | `auto` uses one threshold. `bright_holes` and `dark_holes` force the polarity. Try `adaptive` for uneven lighting. |
+| `binarization_mode` | `"auto"` | `auto` checks the global split and margins, then uses local contrast if needed. `bright_holes` and `dark_holes` force a global polarity. `adaptive` always uses local contrast. |
 | `min_note_len_mm` | `1.0` | Notes shorter than this are flagged for review. |
 | `note_conf_min` | `0.5` | Notes below this confidence are flagged for review. |
 | `n_lanes` | `0` | `0` auto-detects the count. A positive count (or `--lanes N`) fixes the grid size. By itself it spans the outermost used lanes. A session can also fix the position of lane 0. See [Known lane count](#known-lane-count). |
@@ -354,8 +358,8 @@ you're most likely to touch:
 | `speckle_min_area_px` | `9` | Connected components smaller than this (px) are dropped as speckle. Lower it if genuinely small holes are being removed. |
 | `min_hole_area_mm2` / `max_hole_area_mm2` | `0.5` / `200` | Size gates (mm²) that reject speckle and tears. |
 | `min_solidity` | `0.7` | Minimum blob solidity. Two holes joined by a thin bridge form a low-solidity "dumbbell"; raise this to reject them. |
-| `hole_split_watershed` | `false` | Split **touching** perforations with a distance-transform watershed. Good for round holes that merge side-by-side; leave off for slot-shaped perforations, it can over-split them. |
-| `hole_split_min_distance_px` | `4` | Minimum separation (px) between hole centres for the watershed — roughly the smallest hole spacing to resolve. |
+| `hole_split_watershed` | `false` | Split touching perforations by watershed. A flat ridge along a slot counts as one seed. Uneven slots can still split. |
+| `hole_split_min_distance_px` | `4` | Minimum separation (px) between watershed peaks within a component. Separate components keep their own seeds. |
 | `ocr_conf_min` | `0.5` | Recognised text below this confidence is flagged for review. |
 
 ### Resolution and hole detection
@@ -375,11 +379,10 @@ were joined in the binary mask. In order of effect:
    thin connections between touching blobs. Don't overdo it or small holes
    vanish.
 3. **Raise `min_solidity`** to reject merged "dumbbell" blobs outright.
-4. **Enable watershed splitting** for perforations that genuinely touch, with no
-   gap at all: `hole_split_watershed: true`. It cuts touching blobs apart at
-   their necks using a distance-transform watershed, seeded by hole centres kept
-   `hole_split_min_distance_px` apart. Best for round holes; it can over-split
-   long slot-shaped perforations, so leave it off for slot rolls.
+4. **Enable watershed splitting** with `hole_split_watershed: true` for
+   perforations joined by a narrow neck. Check the boxes in the holes
+   preview. A straight slot stays whole, but a slot of varying width can
+   have several peaks. Increase `hole_split_min_distance_px` if needed.
 5. Merging *along the roll* (a column of holes fused into one note) is a
    different knob: `bridge_gap_mm`, set lower or to `0.0`.
 
@@ -387,6 +390,21 @@ were joined in the binary mask. In order of effect:
 echo '{"hole_split_watershed": true, "hole_split_min_distance_px": 5}' > cfg.json
 uv run perfora -i scan.tif -o out.perfora.json --dpi 600 --config cfg.json
 ```
+
+### When two lane spacings fit
+
+A grid with twice as many lines can still put a line through every hole.
+Automatic detection checks which lines have holes, counting short and long
+punches equally when it measures the spacing across the roll. When the
+windowed estimates disagree by a factor of two, perfora checks how closely
+the peaks line up at each spacing.
+
+If every other lane could be silent, or just one occupied lane distinguishes the
+two grids, check the `ambiguous_pitch` item in the review queue. Its message
+gives both spacings in mm. The `lanes` preview also shows
+`alternative_pitch_mm`. Check another stretch of the same roll for holes
+between the occupied lanes. Supply a known count with `--lanes` or set
+`lane_pitch_mm` in a session if you know the spacing.
 
 ### Known lane count
 
@@ -482,8 +500,8 @@ A `.perfora.json` file is plain JSON. Everything lives under a `document` key:
 - `texts` — the recognised `text`, its `scope`, `bbox_mm`, `confidence`, and
   `associated_note_ids` for timeline text.
 - `review_queue` — everything uncertain, with a `reason` (`low_ocr_confidence`,
-  `ambiguous_lane`, `short_or_noisy_note`, …) and a pointer to the note or text
-  it concerns. Nothing is dropped silently, so these are results you can act on.
+  `ambiguous_lane`, `ambiguous_pitch`, …) and a pointer to the note, text or
+  lane model it concerns.
 - `lane_model` — the measured `pitch_mm`, `v0_mm`, `n_lanes` and a `confidence`.
 - `calibration` / `provenance` — how pixels map to mm, and how the file was made,
   including every configuration value in force during the run.
@@ -640,6 +658,10 @@ To accept all flags on that second note without changing its score, use
 `s.apply_override(resolved_reviews={("note", 1)})` and run `s.run_all()`
 again. The resolution uses the same original index as the edit.
 
+To accept the measured spacing, call
+`s.apply_override(resolved_reviews={("lane_model", 0)})` and then `s.run_all()`.
+The grid and its confidence stay the same.
+
 Each call that sets `resolved_reviews` replaces the whole set. To keep both
 acceptances from these examples, pass
 `resolved_reviews={("text", 0), ("note", 1)}` in the same call.
@@ -655,11 +677,13 @@ save `--preview-dir` and look at `__01_preprocess.png`. If the holes aren't
 white-on-black there, force the polarity with a config file:
 `{"binarization_mode": "bright_holes"}` (or `"dark_holes"`).
 
-**Holes disappear in the shaded part of the scan.** Try
+**Holes disappear in the shaded part of the scan.** Check the
+`preprocess` preview. Its summary shows the requested `mode` and the
+`threshold_method` actually used. If it says `global`, try
 `{"binarization_mode": "adaptive"}` in your [config file](#configuration---config).
-This compares each hole with nearby paper and handles both bright and dark
-holes. It works with the default paper-edge check for curvature. Check the
-notes around sharp shadows and writing, which can still look like holes.
+This forces a comparison with nearby paper. If it already says `adaptive`,
+check the crop and the paper margins. Sharp shadows and writing can still
+look like holes.
 
 In a running session, call `session.apply_override(binarization_mode="adaptive")`
 and then `session.run_all()`. Set the override to `None` to return to the

@@ -97,7 +97,8 @@ class Overrides:
 
     Entries in ``resolved_reviews`` accept all flags for a note or text region.
     Use ``("note", ref_id)`` or ``("text", ref_id)`` with the same index as
-    :class:`NoteEdit` or :class:`TextEdit`, respectively.
+    :class:`NoteEdit` or :class:`TextEdit`, respectively. Use ``("lane_model", 0)``
+    to accept the measured pitch without changing the grid or its confidence.
     """
 
     # geometry / source
