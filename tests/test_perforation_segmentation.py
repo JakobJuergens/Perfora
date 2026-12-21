@@ -6,11 +6,11 @@ import json
 
 import numpy as np
 import pytest
-from perfora import ImageSource, Session
+from perfora import ImageSource, Session, VideoSource
 from perfora.pipeline.stages.holes import _watershed_labels
 from perfora.pipeline.stages.preprocess import binarize, binarize_in_roll
 
-from tests.fixtures.synth import RollSpec, render
+from tests.fixtures.synth import RollSpec, render, synth_video
 
 
 def _mask(
@@ -120,6 +120,19 @@ def test_preview_shows_automatic_choice_and_forced_mode_after_replay() -> None:
     restored.apply_override(binarization_mode=None)
     restored.run_to("preprocess")
     np.testing.assert_array_equal(restored.ctx.mask, preview.mask)
+
+
+@pytest.mark.parametrize("dpi", [127, 150])
+def test_video_interpolation_does_not_create_a_faint_punch_class(dpi: int) -> None:
+    spec = RollSpec(dpi=dpi, roll_length_mm=80, n_lanes=12)
+    frames, _, _ = synth_video(spec, base_speed_px=1.0, wobble_px=3.0)
+    s = Session(VideoSource(frames, dpi=dpi))
+    s.run_to("lanes")
+    assert s.ctx.lane_model.pitch_mm == pytest.approx(spec.pitch_mm, rel=0.02)
+    auto = s.ctx.mask.copy()
+    s.apply_override(binarization_mode="bright_holes")
+    s.run_to("preprocess")
+    np.testing.assert_array_equal(auto, s.ctx.mask)
 
 
 def test_auto_keeps_global_threshold_for_clear_paper() -> None:
