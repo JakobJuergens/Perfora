@@ -107,6 +107,7 @@ def test_preview_shows_automatic_choice_and_forced_mode_after_replay() -> None:
     source = ImageSource(scan, dpi=spec.dpi)
     s = Session(source)
     doc = s.run_all()
+    automatic = s.ctx.mask.copy()
     preview = s.preview("preprocess")
     assert preview.summary["mode"] == "auto"
     assert preview.summary["threshold_method"] == "adaptive"
@@ -119,7 +120,8 @@ def test_preview_shows_automatic_choice_and_forced_mode_after_replay() -> None:
     np.testing.assert_array_equal(restored.ctx.mask, s.ctx.mask)
     restored.apply_override(binarization_mode=None)
     restored.run_to("preprocess")
-    np.testing.assert_array_equal(restored.ctx.mask, preview.mask)
+    assert restored.preview("preprocess").summary["threshold_method"] == "adaptive"
+    np.testing.assert_array_equal(restored.ctx.mask, automatic)
 
 
 @pytest.mark.parametrize("dpi", [127, 150])
