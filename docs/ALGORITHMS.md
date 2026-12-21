@@ -285,26 +285,10 @@ With a fixed origin and no count, the grid runs from lane 0 through the last
 used lane, with at least one lane. Silent lanes beyond the last hole need an
 explicit count.
 
-```
-function assign(holes, lane_model, skew_mm, curve):
-    groups = {}
-    for h in holes:
-        u_mm = to_mm_u(h.centroid_px.row)
-        v_mm = to_mm_v(h.centroid_px.col)
-        if curve is present:
-            v_mm = curve.lane_v(u_mm, v_mm)   # includes residual skew
-        else:
-            v_mm -= skew_mm * u_mm
-        lane, residual = lane_model.nearest_lane(v_mm)
-        groups[lane].append((h, residual))
-    return groups
-```
-
-Each hole goes to the nearest lane. Keep its signed distance from the centre
-so the review can point to the assembled note in the final document.
-
-An out-of-grid hole is assigned to the nearest edge lane. Note assembly uses
-the full residual, so a hole outside the tolerance flags its note for
+Map each original centroid into the chosen grid, subtracting the fitted
+linear drift exactly once. A hole outside the grid goes to the nearest
+edge lane. If the absolute distance to the assigned lane exceeds
+`lane_tol_frac * pitch`, note assembly flags the note for
 `AMBIGUOUS_LANE` review.
 
 Travel positions, hole boxes and the source image stay unchanged. For text
@@ -450,11 +434,6 @@ function associate(text_region, notes, config, curve):
     text_region.associated_note_ids = tuple(hits)
     return text_region
 ```
-
-So a handwritten "louder" sitting beside a passage attaches to exactly the notes
-in that `u`-range — answering "which notes were meant to be played louder".
-Optional `category` tagging (e.g. recognizing dynamic words) is a thin lookup on
-top, never required for association.
 
 The text stage applies the same overlap test to manually added timeline boxes
 and boxes moved to the timeline. When a curve is active, map the box at its

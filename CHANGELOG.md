@@ -27,9 +27,10 @@ pre-1.0, the public API may still change between minor versions.
   `roi_px` and `travel` for videos, including when restoring a snapshot.
   Changing one of these settings mid-run rebuilds the image and clears the
   old stage results.
-- Automatic cropping now keeps the full range of colour distances and applies
-  Otsu's threshold in the same bins used to compute it. A scanner rim could
-  otherwise be included in the crop and throw off `--physical-width-mm`.
+- Automatic cropping uses the full range of colour distances and applies
+  Otsu's threshold in the same bins used to compute it. It follows gradual
+  shading on the paper while excluding sharp scanner rims, which could
+  throw off `--physical-width-mm`.
 - Video registration could darken the reconstructed strip or report motion
   on a paused roll. Phase correlation now uses separate buffers with
   even dimensions. The sampler and optical-flow fallback read the original
@@ -43,8 +44,6 @@ pre-1.0, the public API may still change between minor versions.
   paper for both bright and dark holes. Previously a detected roll outline
   caused this mode to use a single global threshold. Without an outline it
   could classify blank paper as holes. The default is still `"auto"`.
-- Automatic cropping follows gradual shading across the paper so the colour
-  threshold doesn't cut off faint lanes before hole detection.
 - Adding a timeline box or changing its scope on a curved roll now uses the
   same lane coordinates as the text detector when linking it to notes.
 

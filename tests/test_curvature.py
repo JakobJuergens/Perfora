@@ -21,8 +21,12 @@ from tests.fixtures.synth import RollSpec, render
 
 
 def _scan(
-    amplitude: float = 0.8, vary_width: bool = False, *,
-    regime: str = "bright_holes", illumination: float = 0.0, noise: float = 0.0,
+    amplitude: float = 0.8,
+    vary_width: bool = False,
+    *,
+    regime: str = "bright_holes",
+    illumination: float = 0.0,
+    noise: float = 0.0,
 ) -> tuple[Session, RollDocument]:
     """Bend the paper and punches together, leaving all travel positions intact."""
     spec = RollSpec(
@@ -157,7 +161,7 @@ def test_explicit_grid_and_separate_axis_calibration() -> None:
 
 
 @pytest.mark.parametrize("regime", ["bright_holes", "dark_holes"])
-def test_shaded_curve_keeps_quiet_lane_zero_and_mask(regime: str) -> None:
+def test_shaded_curve_preserves_silent_lane_zero_and_mask(regime: str) -> None:
     s, truth = _scan(regime=regime, illumination=0.45, noise=3)
     s.apply_override(binarization_mode="adaptive")
     s.run_to("notes")
@@ -168,6 +172,7 @@ def test_shaded_curve_keeps_quiet_lane_zero_and_mask(regime: str) -> None:
     assert np.median(mask.sum(axis=1)) == pytest.approx(300, abs=1)
     assert s.preview("lanes").summary["curvature_corrected"]
     assert [n.lane for n in s.ctx.notes] == [n.lane for n in truth.notes]
+    assert len(s.ctx.holes) == len(truth.notes)
     preview = s.preview("preprocess").rasterize(s.ctx.image)
     np.testing.assert_array_equal(preview[:, :, 0], s.ctx.mask * 255)
 
@@ -185,6 +190,7 @@ def test_shaded_curve_keeps_quiet_lane_zero_and_mask(regime: str) -> None:
         assert note.u_end_mm == pytest.approx(expected.u_end_mm, abs=0.2)
     replay = Session.restore(json.loads(json.dumps(s.snapshot())), s.source)
     assert replay.ctx.notes == doc.notes
+    np.testing.assert_array_equal(replay.ctx.mask, s.ctx.mask)
     assert replay.ctx.lane_curve is not None
 
 
@@ -206,10 +212,14 @@ def test_manual_timeline_links_follow_curved_lanes_after_note_removal() -> None:
     assert not original.associated_note_ids
 
     # Both boxes sit on the third punch of lane 0, now note index 1.
-    s.apply_override(text_edits=[
-        TextEdit(op="set_scope", ref_id=0, scope="timeline"),
-        TextEdit(op="add", text="p", scope="timeline", bbox_mm=(48, 5.8, 48.8, 6.2)),
-    ])
+    s.apply_override(
+        text_edits=[
+            TextEdit(op="set_scope", ref_id=0, scope="timeline"),
+            TextEdit(
+                op="add", text="p", scope="timeline", bbox_mm=(48, 5.8, 48.8, 6.2)
+            ),
+        ]
+    )
     stage.run(s.ctx)
     edited, added = s.ctx.texts
     assert edited.associated_note_ids == added.associated_note_ids == (1,)

@@ -147,6 +147,7 @@ def _apply_text_edits(
         if i >= len(texts) or region.scope != texts[i].scope:
             links = ()
             if region.scope == TextScope.TIMELINE:
+                # Map the box for association only. Keep the scan box for export.
                 box = region.bbox_mm
                 if ctx.lane_curve is not None:
                     box = ctx.lane_curve.lane_box(box)
